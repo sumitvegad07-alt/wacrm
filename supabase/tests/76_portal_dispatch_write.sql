@@ -304,6 +304,37 @@ SELECT qa('D17 no person is named on a dispatch',
   AND public.portal_dispatch_detail(:DSP_1)::text NOT LIKE '%driver%',
   'spec 17 q4 was reversed for who BOOKED and who COLLECTED, and only for those two');
 
+-- ── The New Dispatch page's own guard ────────────────────────
+-- `app/(portal)/dispatches/new/page.tsx` does not trust the link it was
+-- followed from. It re-asks Pending Dispatch "is this order still mine to
+-- send?", SEARCHED BY ORDER NUMBER rather than fetched whole, and shows
+-- "This order cannot be dispatched from here" when the answer is no. Nothing
+-- covered that call, so a search that failed to match would turn every
+-- Dispatch button in the portal into an error page with no error in it.
+SELECT qa('D20 the New Dispatch page finds its own order by number, as its guard does',
+  EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(
+             public.portal_pending_dispatch(
+               p_limit  => 50,
+               p_search => (SELECT order_number FROM public.orders WHERE id = :ORD_S1)
+             ) -> 'rows') x
+     WHERE x ->> 'id' = trim(both '''' from :'ORD_S1')),
+  'this is the exact call the page makes before it will render the form');
+
+-- And the other half of the same guard: an order that is NOT the caller's to
+-- send must not pass it, however the reader arrived at the URL.
+SELECT qa('D21 the guard still refuses the caller''s own purchase order',
+  NOT EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(
+             public.portal_pending_dispatch(
+               p_limit  => 50,
+               p_search => (SELECT order_number FROM public.orders WHERE id = :ORD_P1)
+             ) -> 'rows') x
+     WHERE x ->> 'id' = trim(both '''' from :'ORD_P1')),
+  'ORD_P1 is what the distributor bought, not what they ship');
+
 -- ── The distributor next door sees none of it ────────────────
 RESET ROLE;
 SELECT set_config('test.uid', :PORTAL_U_A2, false);
