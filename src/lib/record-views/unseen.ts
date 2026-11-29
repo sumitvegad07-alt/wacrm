@@ -132,3 +132,27 @@ export function unseenIds(
 
 /** Shared empty set, so a list with nothing to highlight re-renders nothing. */
 export const NO_UNSEEN: ReadonlySet<string> = new Set<string>();
+
+/**
+ * The wiring mistake that silently switches this feature off on one list.
+ *
+ * A page passes `unseenModule` and a `createdAtOf`, so everything looks
+ * connected, but `createdAtOf` reads a field the page's row objects do not
+ * carry — because the page rebuilds each database row into a narrower shape of
+ * its own and left `created_at` out of it. Every row is then skipped by
+ * `candidateIds`, no lookup is made, nothing is highlighted, and there is no
+ * error anywhere. Orders and Payments shipped like that for a month: both
+ * declared `created_at` on their row type and both cast the mapped object
+ * `as OrderRow` / `as PaymentRow`, which is exactly the cast that stops `tsc`
+ * reporting a missing property.
+ *
+ * True only when there are rows and NOT ONE of them has a usable timestamp —
+ * a list legitimately holding the odd row with a null `created_at` is not this.
+ */
+export function createdAtMissingEverywhere(rows: readonly RecordRow[]): boolean {
+  if (rows.length === 0) return false;
+  return rows.every((row) => {
+    if (!row.createdAt) return true;
+    return Number.isNaN(Date.parse(row.createdAt));
+  });
+}

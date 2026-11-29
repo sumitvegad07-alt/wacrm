@@ -48,6 +48,7 @@ import { appendCustomFieldColumns, matchesSearchableCustomFields, getVisibleTabl
 import { PageLayout, PageHeader, PageToolbar, BulkActionBar, EmptyState, StatusBadge, ConfirmDialog } from "@/components/shared";
 import { DEFAULT_PIPELINE_STAGES } from "@/lib/pipelines/default-stages";
 import { DEAL_BOARD_CAP } from "@/lib/table/reference-cap";
+import { customerName } from "@/lib/names/party-name";
 
 const SPEC_DEFAULT_STAGES = DEFAULT_PIPELINE_STAGES;
 
@@ -505,7 +506,10 @@ export default function PipelinesPage() {
       id: "contact",
       label: "Customer",
       type: "text",
-      render: (deal) => <span>{deal.contact?.name || "-"}</span>
+      // The business, not the person who answers its phone: the column says
+      // Customer. `deals.contact_name` (migration 20261129120000) now stores
+      // the same thing, so the filter below matches what is on screen.
+      render: (deal) => <span>{customerName(deal.contact, "-")}</span>
     },
     {
       id: "contact_phone",
@@ -617,7 +621,7 @@ export default function PipelinesPage() {
         if (colId === "title") {
           if (!deal.title?.toLowerCase().includes((val as string).toLowerCase())) return false;
         } else if (colId === "contact") {
-          if (!deal.contact?.name?.toLowerCase().includes((val as string).toLowerCase())) return false;
+          if (!customerName(deal.contact, "").toLowerCase().includes((val as string).toLowerCase())) return false;
         } else if (colId === "contact_phone") {
           const ph = deal.contact?.phone || deal.contact?.whatsapp || "";
           if (!ph.toLowerCase().includes((val as string).toLowerCase())) return false;

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OutstandingConfig } from '@/lib/payments/outstanding-config'
 import { callAggregateRpc, num } from './aggregate-rpc'
+import { customerName } from '@/lib/names/party-name'
 import {
   DEFAULT_ACCOUNT_TIMEZONE,
   startOfAccountDay,
@@ -265,7 +266,7 @@ export async function fetchPendingApprovalAging(supabase: SupabaseClient, accoun
       payment_number,
       amount,
       created_at,
-      contacts (name)
+      contacts (company, name)
     `)
     .eq('account_id', accountId)
     .eq('status', 'Pending')
@@ -278,7 +279,7 @@ export async function fetchPendingApprovalAging(supabase: SupabaseClient, accoun
       id: p.id,
       payment_number: p.payment_number,
       amount: p.amount,
-      customer: p.contacts?.name || 'Unknown',
+      customer: customerName(p.contacts, 'Unknown'),
       days_pending: days
     };
   });

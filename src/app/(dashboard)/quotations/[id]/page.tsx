@@ -21,6 +21,7 @@ import {
   ConfirmDialog,
 } from '@/components/shared';
 import { logQuotationActivity } from '@/lib/quotations';
+import { customerName } from '@/lib/names/party-name';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { QuotationForm } from '@/components/quotations/quotation-form';
 import { QuotationVersionsPanel } from '@/components/quotations/quotation-versions-panel';
@@ -202,7 +203,7 @@ export default function QuotationViewPage({ params }: { params: Promise<{ id: st
           </Badge>
         </>
       }
-      meta={<span>Quotation for {quotation.contact?.name || 'Unknown'}</span>}
+      meta={<span>Quotation for {customerName(quotation.contact, 'Unknown')}</span>}
       actions={
         <>
           {/* Only from the newest version: branching off an older one would fork
@@ -285,9 +286,9 @@ export default function QuotationViewPage({ params }: { params: Promise<{ id: st
               />
               <DetailItem span={2} label="Quotation For">
                 <div className="flex flex-col">
-                  <span>{quotation.contact?.name}</span>
-                  {quotation.contact?.company && (
-                    <span className="text-caption font-normal text-muted-foreground">{quotation.contact.company}</span>
+                  <span>{customerName(quotation.contact, 'Unnamed')}</span>
+                  {quotation.contact?.company && quotation.contact?.name && (
+                    <span className="text-caption font-normal text-muted-foreground">{quotation.contact.name}</span>
                   )}
                   {quotation.contact?.email && (
                     <span className="text-caption font-normal text-muted-foreground">{quotation.contact.email}</span>

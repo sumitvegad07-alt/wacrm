@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { candidateIds, unseenIds, NEW_FOR_DAYS, type RecordRow } from "./unseen";
+import {
+  candidateIds,
+  createdAtMissingEverywhere,
+  unseenIds,
+  NEW_FOR_DAYS,
+  type RecordRow,
+} from "./unseen";
 
 // ---------------------------------------------------------------------------
 // The highlight is a claim made to the user: "this one arrived and you have not
@@ -134,5 +140,38 @@ describe("unseenIds", () => {
     ];
 
     expect([...unseenIds(list, new Set(), justStarted)]).toEqual(["brand-new"]);
+  });
+});
+
+describe("createdAtMissingEverywhere", () => {
+  // The bug it exists for: Orders and Payments rebuilt each database row into a
+  // narrower object and left created_at out of it, so `createdAtOf` returned
+  // undefined for every row and the highlight was off on those two screens for
+  // a month with nothing in the console to say so.
+  test("a page whose rows all lack created_at is the wiring bug", () => {
+    expect(
+      createdAtMissingEverywhere([
+        { id: "a", createdAt: undefined },
+        { id: "b", createdAt: undefined },
+        { id: "c", createdAt: null },
+      ]),
+    ).toBe(true);
+  });
+
+  test("one usable timestamp among many is not the wiring bug", () => {
+    expect(
+      createdAtMissingEverywhere([
+        { id: "a", createdAt: undefined },
+        { id: "b", createdAt: "2026-11-20T10:00:00Z" },
+      ]),
+    ).toBe(false);
+  });
+
+  test("unparseable timestamps count as missing", () => {
+    expect(createdAtMissingEverywhere([{ id: "a", createdAt: "not a date" }])).toBe(true);
+  });
+
+  test("an empty list is not a wiring bug — there is simply nothing on screen", () => {
+    expect(createdAtMissingEverywhere([])).toBe(false);
   });
 });

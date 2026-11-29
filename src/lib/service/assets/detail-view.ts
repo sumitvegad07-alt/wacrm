@@ -11,7 +11,7 @@ const present = (v: string | null | undefined): v is string => typeof v === 'str
 
 /** The part of an asset row the customer display reads. */
 export interface AssetCustomerSource {
-  contact: { name: string | null; phone: string } | null;
+  contact: { company?: string | null; name: string | null; phone: string } | null;
   customer_name_snapshot: string | null;
   customer_phone_snapshot: string | null;
 }
@@ -24,10 +24,12 @@ export type CustomerSource = 'live' | 'snapshot' | 'none';
  *  - snapshot: the viewer's data scope hides the contact, so the frozen creation-time values are the
  *              best available. The screen must say so rather than present them as current.
  *  - none:     nothing to show.
- * contacts.name is NULL for customers imported from a phone list; contacts.phone is NOT NULL.
+ * The customer is the BUSINESS (contacts.company), falling back to the person and then the
+ * phone: contacts.name is NULL for customers imported from a phone list, contacts.phone is not.
  */
 export function customerDisplay(row: AssetCustomerSource): { label: string; source: CustomerSource } {
   if (row.contact) {
+    if (present(row.contact.company)) return { label: row.contact.company.trim(), source: 'live' };
     if (present(row.contact.name)) return { label: row.contact.name.trim(), source: 'live' };
     if (present(row.contact.phone)) return { label: row.contact.phone.trim(), source: 'live' };
   }

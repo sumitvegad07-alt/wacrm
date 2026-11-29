@@ -97,9 +97,12 @@ export function initialValues(asset?: EditableRow | null, lockedContactId?: stri
 
 // ── Labels ─────────────────────────────────────────────────────────────────────
 
-/** contacts.name is NULL for customers imported from a phone list; contacts.phone is NOT NULL. */
-export function customerLabel(contact: { name: string | null; phone: string }): string {
-  return contact.name?.trim() || contact.phone;
+/**
+ * The business, then the person, then the phone. contacts.name is NULL for customers
+ * imported from a phone list; contacts.phone is NOT NULL, so there is always something.
+ */
+export function customerLabel(contact: { company?: string | null; name: string | null; phone: string }): string {
+  return contact.company?.trim() || contact.name?.trim() || contact.phone;
 }
 
 // ── Dates ──────────────────────────────────────────────────────────────────────

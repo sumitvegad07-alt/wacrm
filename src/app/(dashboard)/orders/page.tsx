@@ -34,6 +34,14 @@ import { PERMISSIONS } from '@/lib/auth/permissions-registry';
 /** Exactly the columns buildQuery selects. */
 interface OrderQueryRow {
   id: string;
+  /**
+   * Selected, and carried through to `OrderRow` below, because the unseen-row
+   * highlight needs it. It was declared on `OrderRow` and selected from the
+   * database but never copied across in the mapper, and the mapper's
+   * `as OrderRow` cast is why `tsc` never said so: `createdAtOf` returned
+   * undefined for every row, so no order was ever highlighted on this screen.
+   */
+  created_at: string;
   order_number: string;
   date: string;
   total_amount: number | null;
@@ -268,6 +276,7 @@ export default function OrdersPage() {
         const row = o as unknown as OrderQueryRow;
         return {
           id: row.id,
+          created_at: row.created_at,
           order_number: row.order_number,
           date: row.date,
           total_amount: row.total_amount || 0,

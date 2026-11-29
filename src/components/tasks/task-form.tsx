@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useAssignableProfiles } from "@/hooks/use-assignable-profiles";
 import { cn } from "@/lib/utils";
+import { customerName } from "@/lib/names/party-name";
 
 const TIME_OPTIONS = Array.from({ length: 288 }).map((_, i) => {
   const hours24 = Math.floor(i / 12);
@@ -304,12 +305,12 @@ export function TaskForm({
         supabase.from("products").select("*").order("name"),
         supabase.from("conversations").select("*, contact:contacts(name, phone)").order("last_message_at", { ascending: false }),
         supabase.from("custom_fields").select("*").eq("account_id", accountId).eq("module_name", "task").order("field_name"),
-        supabase.from("quotations").select("*, contact:contacts(name)").order("quotation_number", { ascending: false }),
+        supabase.from("quotations").select("*, contact:contacts(company, name)").order("quotation_number", { ascending: false }),
         supabase.from("leads").select("*").order("name"),
         supabase.from("expenses").select("*, expense_type:expense_types(expense_name)").order("created_at", { ascending: false }),
         supabase.from("orders").select("id, order_number, contact:contacts!orders_contact_id_fkey(company, name)").order("created_at", { ascending: false }),
         supabase.from("order_dispatches").select("id, dispatch_number, order:orders(order_number)").order("created_at", { ascending: false }),
-        supabase.from("payments").select("id, payment_number, amount, contact:contacts(name)").order("created_at", { ascending: false }),
+        supabase.from("payments").select("id, payment_number, amount, contact:contacts(company, name)").order("created_at", { ascending: false }),
         supabase.from("leaves").select("id, leave_number, employee:profiles!leaves_employee_id_fkey(full_name)").order("created_at", { ascending: false }),
         supabase.from("schemes").select("id, name").order("name"),
       ]);
@@ -750,7 +751,7 @@ export function TaskForm({
                         value={quotationId}
                         onChange={setQuotationId}
                         placeholder="Select Quotation..."
-                        options={quotations.map((q) => ({ value: q.id, label: `${q.quotation_number} - ${q.contact?.name || 'Unknown'}` }))}
+                        options={quotations.map((q) => ({ value: q.id, label: `${q.quotation_number} - ${customerName(q.contact, 'Unknown')}` }))}
                         className="h-10 bg-background"
                       />
                     )}

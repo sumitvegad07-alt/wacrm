@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import {
   candidateIds,
+  createdAtMissingEverywhere,
   unseenIds,
   NO_UNSEEN,
   type RecordModule,
@@ -67,6 +68,17 @@ export function useUnseenRecords<T>({
       id: idOf(row),
       createdAt: createdAtOf(row),
     }));
+    // A list wired up but reading a field its rows do not carry highlights
+    // nothing and says nothing — the failure looks identical to "there is
+    // nothing new". Say it out loud in development instead; see
+    // createdAtMissingEverywhere for how Orders and Payments did it.
+    if (process.env.NODE_ENV !== "production" && createdAtMissingEverywhere(shaped)) {
+      console.warn(
+        `[record-views] ${module}: createdAtOf returned nothing for all ${shaped.length} rows on screen, ` +
+          "so no row can ever be highlighted. The row objects this list passes to DataTable are " +
+          "probably missing created_at — check the mapper that builds them.",
+      );
+    }
     return candidateIds(shaped, { baselineAt });
     // idOf/createdAtOf are written inline at the call sites, so a new identity
     // every render; `rows` is the real input and the only sound dependency.

@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { TaskForm } from "@/components/tasks/task-form";
 import { cn } from "@/lib/utils";
 import { progressLabel } from "@/lib/tasks/assignees";
+import { customerName } from "@/lib/names/party-name";
 import { TaskChecklistSection } from "@/components/tasks/task-checklist";
 import { TaskCommentsSection } from "@/components/tasks/task-comments";
 import { TaskAttachmentsSection } from "@/components/tasks/task-attachments";
@@ -217,7 +218,7 @@ export default function TaskDetailsPage() {
                   <div>
                     <p className="text-sm text-muted-foreground mb-1">Customer</p>
                     <Link href={`/contacts/${task.contact.id}`} className="font-medium text-primary hover:underline flex items-center gap-1">
-                      <Users className="size-4" /> {task.contact.name || task.contact.phone}
+                      <Users className="size-4" /> {customerName(task.contact, task.contact.phone)}
                     </Link>
                   </div>
                 )}

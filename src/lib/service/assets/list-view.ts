@@ -92,11 +92,13 @@ const present = (v: string | null | undefined): v is string => typeof v === 'str
  *    viewer can already read, and the alternative is a blank cell.
  */
 export function assetCustomerLabel(row: {
-  contact: { name: string | null; phone: string } | null;
+  contact: { company?: string | null; name: string | null; phone: string } | null;
   customer_name_snapshot: string | null;
   customer_phone_snapshot: string | null;
 }): string {
   if (row.contact) {
+    // The business first: the column says Customer, and a customer is a firm.
+    if (present(row.contact.company)) return row.contact.company.trim();
     if (present(row.contact.name)) return row.contact.name.trim();
     if (present(row.contact.phone)) return row.contact.phone.trim();
   }

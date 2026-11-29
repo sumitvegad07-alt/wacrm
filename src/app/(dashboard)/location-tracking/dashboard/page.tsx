@@ -24,6 +24,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePermissionGate } from '@/hooks/use-permission-gate';
 import { PageLoader } from '@/components/shared';
 import { ScreenAccessDenied } from '@/components/location-tracking/screen-access-denied';
+import { customerName } from '@/lib/names/party-name';
 
 /** Colour for a visit's feedback verdict, so a bad call stands out when scanning the day. */
 function feedbackTone(type: string): string {
@@ -286,7 +287,7 @@ export default function LocationDashboardPage() {
 
     const { data: visits } = await supabase
       .from('site_visits')
-      .select('*, contacts(name)')
+      .select('*, contacts(company, name)')
       .eq('user_id', userId)
       .gte('check_in_at', startStr)
       .lte('check_in_at', endStr);
@@ -365,15 +366,13 @@ export default function LocationDashboardPage() {
             hour: '2-digit',
             minute: '2-digit',
           }),
-          label: v.contacts?.name
-            ? `Visit: ${v.contacts.name}`
-            : 'Client Visit',
+          label: v.contacts ? `Visit: ${customerName(v.contacts, 'Customer')}` : 'Client Visit',
           battery: null,
           recordedAt: new Date(v.check_in_at).getTime(),
           checkoutAt: v.check_out_at ? new Date(v.check_out_at).getTime() : null,
           // Everything the timeline card shows for a visit. Read straight off the visit record
           // so the panel needs no second query.
-          customerName: v.contacts?.name || 'Unknown customer',
+          customerName: customerName(v.contacts, 'Unknown customer'),
           visitedAt: new Date(v.check_in_at).toLocaleString('en-IN', {
             day: '2-digit',
             month: '2-digit',

@@ -103,7 +103,7 @@ export type UpdateAssetInput = Partial<AssetFormFields>;
 
 // ── Select lists ───────────────────────────────────────────────────────────────
 
-const LIST_SELECT = '*, contact:contacts(name, phone), asset_type:asset_types(name)';
+const LIST_SELECT = '*, contact:contacts(company, name, phone), asset_type:asset_types(name)';
 const DETAIL_SELECT = `${LIST_SELECT}, product:products(name), territory:territories(name)`;
 
 // ── Reads ──────────────────────────────────────────────────────────────────────

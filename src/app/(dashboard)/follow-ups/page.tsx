@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { isBefore, startOfToday } from "date-fns";
 import { DEFAULT_PERIOD, matchesPeriod, type TaskPeriod } from "@/lib/tasks/period-filter";
 import { assigneeLabel, myStatus, progressLabel } from "@/lib/tasks/assignees";
+import { customerName } from "@/lib/names/party-name";
 import { Link } from "@/components/ui/link";
 import { PageLayout, PageHeader, useConfirm} from "@/components/shared";
 
@@ -111,7 +112,7 @@ export default function FollowUpsPage() {
     setLoading(true);
     let query = supabase
       .from("tasks")
-      .select("*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at, profile:profiles(full_name, email)), contact:contacts(id, name), deal:deals(id, title), lead:leads(id, name)")
+      .select("*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at, profile:profiles(full_name, email)), contact:contacts(id, company, name), deal:deals(id, title), lead:leads(id, name)")
       .order("due_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false });
 
@@ -370,7 +371,7 @@ export default function FollowUpsPage() {
             {(task.contact || task.deal || task.lead) && (
               <div className="flex items-center gap-1 text-primary bg-primary/10 px-2 py-0.5 rounded text-xs ml-2" onClick={(e) => e.stopPropagation()}>
                 <LinkIcon className="size-3" />
-                {task.contact && <Link href={`/contacts/${task.contact.id}`} className="hover:underline">{task.contact.name}</Link>}
+                {task.contact && <Link href={`/contacts/${task.contact.id}`} className="hover:underline">{customerName(task.contact, 'Customer')}</Link>}
                 {task.deal && <Link href={`/deals/${task.deal.id}`} className="hover:underline">{task.deal.title}</Link>}
                 {task.lead && <Link href={`/leads/${task.lead.id}`} className="hover:underline">{task.lead.name}</Link>}
               </div>

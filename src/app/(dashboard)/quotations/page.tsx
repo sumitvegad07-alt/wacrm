@@ -65,6 +65,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { extraColumns, type ExtraColumnSpec } from '@/lib/table/extra-columns';
+import { customerName } from '@/lib/names/party-name';
 
 const STATUS_COLORS: Record<string, string> = {
   Pending: 'bg-amber-600 text-white shadow-sm border-transparent',
@@ -317,9 +318,12 @@ export default function QuotationsPage() {
         if (quotation.contact) {
           return (
             <div className="flex flex-col">
-              <span className="font-medium text-foreground">{quotation.contact.name}</span>
-              {quotation.contact.company && (
-                <span className="text-xs text-muted-foreground">{quotation.contact.company}</span>
+              {/* The firm leads and the person sits under it, as the customers
+                  list does. It used to be the other way round, so a quotation for
+                  Migration Pharm was filed on screen under Kantilal Mahiwal. */}
+              <span className="font-medium text-foreground">{customerName(quotation.contact, 'Unnamed')}</span>
+              {quotation.contact.company && quotation.contact.name && (
+                <span className="text-xs text-muted-foreground">{quotation.contact.name}</span>
               )}
             </div>
           );

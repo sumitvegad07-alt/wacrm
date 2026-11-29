@@ -78,6 +78,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { extraColumns, type ExtraColumnSpec } from '@/lib/table/extra-columns';
+import { customerName } from '@/lib/names/party-name';
 
 const PRIORITY_COLORS: Record<string, string> = {
   Low: 'bg-slate-600 text-white shadow-sm border-transparent',
@@ -154,7 +155,7 @@ export default function TasksPage() {
       let q = sb
         .from('tasks')
         .select(
-          '*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at), contact:contacts!tasks_contact_id_fkey(name, phone), deal:deals!tasks_deal_id_fkey(title)',
+          '*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at), contact:contacts!tasks_contact_id_fkey(company, name, phone), deal:deals!tasks_deal_id_fkey(title)',
           { count: 'exact' },
         );
 
@@ -444,7 +445,7 @@ export default function TasksPage() {
         <div className="flex flex-col gap-1">
           {task.contact && (
             <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border w-fit">
-              Contact: {task.contact.name || task.contact.phone}
+              Contact: {customerName(task.contact, task.contact.phone)}
             </span>
           )}
           {task.deal && (

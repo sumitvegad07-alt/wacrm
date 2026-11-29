@@ -164,6 +164,11 @@ export default function PaymentsPage() {
         const p = row as Record<string, any>;
         return {
           id: p.id,
+          // Fetched by the select('*') above and declared on PaymentRow, but
+          // this mapper used to leave it out, and the `as PaymentRow` cast
+          // below meant tsc never objected. `createdAtOf` then returned
+          // undefined for every row and no payment was ever highlighted.
+          created_at: p.created_at,
           payment_number: p.payment_number,
           payment_date: p.payment_date,
           amount: p.amount || 0,

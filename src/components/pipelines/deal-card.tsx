@@ -4,6 +4,7 @@ import type { Deal, PipelineStage } from "@/types";
 import { Calendar, Check, X } from "lucide-react";
 import { formatCurrency } from "@/lib/currency";
 import { useRouter } from "@/lib/navigation";
+import { customerName } from "@/lib/names/party-name";
 interface DealCardProps {
   deal: Deal;
   stage: PipelineStage | null;
@@ -26,7 +27,9 @@ function initials(name?: string, fallback?: string) {
 
 export function DealCard({ deal, stage, isOverlay }: DealCardProps) {
   const router = useRouter();
-  const contactLabel = deal.contact?.name || deal.contact?.phone || "No contact";
+  // The firm, not its contact person — the same label the Customer column
+  // and every report use.
+  const contactLabel = customerName(deal.contact, deal.contact?.phone || "No contact");
   const assigneeLabel = deal.assignee?.full_name || null;
 
   return (
@@ -71,7 +74,7 @@ export function DealCard({ deal, stage, isOverlay }: DealCardProps) {
       {/* Contact row */}
       <div className="mt-2 flex items-center gap-2">
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
-          {initials(deal.contact?.name, deal.contact?.phone)}
+          {initials(contactLabel, deal.contact?.phone)}
         </span>
         <span className="truncate text-xs text-muted-foreground">{contactLabel}</span>
       </div>
