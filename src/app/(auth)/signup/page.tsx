@@ -2,7 +2,6 @@
 
 import { Suspense, useState } from "react";
 import { Link } from "@/components/ui/link";
-import { useRouter } from "@/lib/navigation";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -15,9 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
+import { MessageSquare, UsersRound } from "lucide-react";
 import { isNewPlan, PLAN_LABEL } from "@/lib/plans/catalog";
-import { emailRedirectUrl } from "@/lib/auth/email-redirect";
 
 export default function SignupPage() {
   return (
@@ -47,10 +45,20 @@ function SignupPageInner() {
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
   const supabase = createClient();
-  const router = useRouter();
 
+  // ============================================================
+  // Create the account, then walk straight in. No confirmation mail, no
+  // "check your email" screen, no link to click — the user who just filled
+  // this form is signed in by the time it finishes.
+  //
+  // The account is created by `/api/auth/signup` rather than by
+  // `supabase.auth.signUp()` here, because signUp obeys the project's
+  // "Confirm email" switch: with it on, the browser got back a user with no
+  // session and the new customer was locked out until they found the mail.
+  // The route uses the admin API with `email_confirm: true`, so the address is
+  // confirmed at birth and the password below is enough to sign in.
+  // ============================================================
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -62,89 +70,56 @@ function SignupPageInner() {
 
     setLoading(true);
 
-    // Where the "confirm your email" link has to bring the user back to.
-    // Leave this out and Supabase builds the link from the project's Site
-    // URL instead — which was still a developer's `localhost:3000`, so every
-    // new user who clicked it got "This site can't be reached" (fixed 3 Nov
-    // 2026). `/auth/callback` trades the one-time code in the link for a
-    // real session before handing the user on.
-    const emailRedirectTo = emailRedirectUrl(window.location.origin, inviteToken);
-
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          company_name: companyName,
-          sales_users: salesUsers ? parseInt(salesUsers, 10) : null,
-          phone: phone,
-          // Carried into raw_user_meta_data and read by the handle_new_user
-          // trigger, which sets the account's subscription_plan + default
-          // module_settings. Omitted → trigger defaults to CRM.
-          ...(plan ? { plan } : {}),
-        },
-        emailRedirectTo,
-      },
+    const res = await fetch("/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password,
+        full_name: fullName,
+        company_name: companyName,
+        sales_users: salesUsers || null,
+        phone,
+        // Read by the handle_new_user trigger, which sets the account's
+        // subscription_plan + default module_settings. Omitted → CRM.
+        ...(plan ? { plan } : {}),
+      }),
     });
 
-    if (error) {
-      setError(error.message);
+    if (!res.ok) {
+      const payload = await res.json().catch(() => null);
+      setError(payload?.error ?? "Could not create the account. Please try again.");
       setLoading(false);
       return;
     }
 
-    if (data.session) {
-      // User is logged in directly since email verification is off. Land on the
-      // plan-aware dashboard, NOT "/" — the root route is the public marketing
-      // landing page. /dashboard is inside the dashboard shell, which fires
-      // first-load provisioning (territory seed, default roles) on any page.
-      router.push("/dashboard");
-      router.refresh();
+    // The address is already confirmed, so this cannot fail for that reason.
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (signInError) {
+      // The account exists either way — send them to sign in rather than
+      // leaving them on a form that would now say "already registered".
+      setError(
+        `Your account is ready, but signing in failed: ${signInError.message}. Please sign in.`,
+      );
+      setLoading(false);
       return;
     }
 
-    setSuccess(true);
-    setLoading(false);
+    // A full page load, not router.push: the browser has to send the auth
+    // cookie that was just set with the next request, or middleware bounces it
+    // back here and the button sticks on "Creating account...".
+    //
+    // "/" is the public marketing landing page — the dashboard shell is what
+    // fires first-load provisioning (territory seed, default roles), so a new
+    // account must land on /dashboard.
+    window.location.href = inviteToken
+      ? `/join/${encodeURIComponent(inviteToken)}`
+      : "/dashboard";
   };
-
-  if (success) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <Card className="w-full max-w-md border-border bg-card">
-          <CardHeader className="items-center text-center">
-            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <CheckCircle className="h-6 w-6 text-primary" />
-            </div>
-            <CardTitle className="text-xl text-foreground">
-              Check your email
-            </CardTitle>
-            <CardDescription className="text-muted-foreground">
-              We&apos;ve sent a confirmation link to{" "}
-              <span className="text-foreground">{email}</span>. Please check your
-              inbox and click the link to verify your account.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Link
-              href={
-                inviteToken
-                  ? `/login?invite=${encodeURIComponent(inviteToken)}`
-                  : "/login"
-              }
-            >
-              <Button
-                variant="outline"
-                className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                Back to sign in
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
@@ -162,7 +137,7 @@ function SignupPageInner() {
           </CardTitle>
           <CardDescription className="text-muted-foreground">
             {inviteToken
-              ? "Verify your email, then accept the invitation to join your team."
+              ? "Create your account and we'll take you to the invitation."
               : plan
                 ? `Get started on the ${PLAN_LABEL[plan]} plan`
                 : "Get started with OZZO"}

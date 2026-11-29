@@ -156,6 +156,12 @@ export const RATE_LIMITS = {
    *  this bounds cost/abuse: 20 questions / 5 min is well above a human
    *  reading answers, while stopping a runaway loop from burning tokens. */
   askOzzo: { limit: 20, windowMs: 5 * 60_000 },
+  /** Account sign-up (public, per-IP). `/api/auth/signup` creates the login
+   *  with the admin API, so GoTrue's own per-IP signup ceiling never sees the
+   *  request and has to be re-stated here. 10/hour is far above a real person
+   *  filling the form (one, maybe a retry after a typo) while stopping a
+   *  script from filling `accounts` with junk tenants. */
+  publicSignup: { limit: 10, windowMs: 60 * 60_000 },
   /** MCP Dynamic Client Registration (public, per-IP). This endpoint is
    *  unauthenticated by design — RFC 7591 is how an AI tool introduces
    *  itself before any login exists — so it needs its own ceiling. A real
