@@ -1086,6 +1086,7 @@ export function ContactForm({
             contactId={contact?.id}
             portalEmail={contact?.portal_email}
             portalAccess={contact?.portal_access}
+            dmsRights={contact?.dms_rights}
             portalAccessRevokedAt={contact?.portal_access_revoked_at}
             setBy={contact?.portal_access_set_by}
             setAt={contact?.portal_access_set_at}

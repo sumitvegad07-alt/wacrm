@@ -3,6 +3,7 @@ import {
   friendlyAuthError,
   friendlyDbError,
   planPortalGrant,
+  planRightsUpdate,
   restoreBody,
   validatePortalLogin,
 } from "./route";
@@ -103,3 +104,19 @@ describe("restoreBody", () => {
     expect((b as { warning?: string }).warning).toMatch(/Access was restored, but the password was not changed/);
   });
 });
+
+describe('planRightsUpdate', () => {
+  it('keeps only the eight known keys', () => {
+    const out = planRightsUpdate({ place_order: true, is_superadmin: true })
+    expect(out).not.toHaveProperty('is_superadmin')
+    expect(Object.keys(out).sort()).toHaveLength(8)
+  })
+
+  it('coerces anything that is not true to false', () => {
+    expect(planRightsUpdate({ place_order: 'yes' }).place_order).toBe(false)
+  })
+
+  it('refuses a body that is not an object', () => {
+    expect(() => planRightsUpdate(null)).toThrow()
+  })
+})

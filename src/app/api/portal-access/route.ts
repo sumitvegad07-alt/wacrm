@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { ForbiddenError, requireRole, toErrorResponse } from "@/lib/auth/account";
 import { serviceRoleKey } from "@/lib/supabase/service-role-key";
+import { RIGHT_KEYS, NEW_LOGIN_DEFAULTS, type DmsRights } from "@/lib/dms/rights";
 
 // Email-shaped is all that is required. The address is never delivered to:
 // there is no Forgot Password in the portal, the admin resets it here. But
@@ -267,6 +268,8 @@ export async function POST(req: NextRequest) {
           portal_user_id: newUserId,
           portal_email: email,
           portal_access: true,
+          // Same statement: a new login can never exist with access on and no rights.
+          dms_rights: NEW_LOGIN_DEFAULTS,
           portal_access_set_by: setBy,
           portal_access_set_at: now,
         })
@@ -301,6 +304,43 @@ export async function POST(req: NextRequest) {
 }
 
 /** Reset a portal password. There is no self-service reset. */
+/**
+ * Exported for its test: a browser may send anything, and `dms_rights` is a jsonb
+ * column, so an unfiltered body would be stored verbatim. Only the eight keys
+ * survive, and only the boolean `true` counts as granted - the same rule
+ * portal_right() applies on the way out.
+ */
+export function planRightsUpdate(raw: unknown): DmsRights {
+  if (!raw || typeof raw !== "object") throw new Error("rights must be an object");
+  const bag = raw as Record<string, unknown>;
+  return Object.fromEntries(RIGHT_KEYS.map((k) => [k, bag[k] === true])) as DmsRights;
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const rights = planRightsUpdate(body?.rights);
+    const ctx = await requireRole("admin");
+    const sb = admin();
+
+    // loadOwnContact already refuses a contact in another account and words the
+    // refusal for an admin - reuse it rather than trusting the .eq below alone.
+    const contact = await loadOwnContact(sb, body?.contact_id, ctx.accountId);
+
+    const { error } = await sb
+      .from("contacts")
+      .update({ dms_rights: rights })
+      .eq("id", contact.id)
+      // Tenancy is NOT left to RLS: this is a service-role client, which bypasses it.
+      .eq("account_id", ctx.accountId);
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return toErrorResponse(e);
+  }
+}
+
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();

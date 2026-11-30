@@ -141,6 +141,8 @@ export interface Contact {
   portal_access?: boolean | null;
   portal_user_id?: string | null;
   portal_access_revoked_at?: string | null;
+  /** The eight DMS rights (src/lib/dms/rights.ts). Absent until the column exists. */
+  dms_rights?: Record<string, boolean> | null;
   portal_access_set_by?: string | null;
   portal_access_set_at?: string | null;
   opening_balance?: number | null;

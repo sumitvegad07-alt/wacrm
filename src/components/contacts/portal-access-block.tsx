@@ -14,6 +14,7 @@
 import { seatsUsedLine, seatsFullText } from '@/lib/admin/portal-login-text';
 import { portalUrl } from '@/lib/dms/portal-url';
 import { shareMessage } from '@/lib/dms/share-message';
+import { DmsRightsBlock } from '@/components/contacts/dms-rights-block';
 import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -38,6 +39,8 @@ export interface PortalAccessBlockProps {
   customerName?: string | null;
   /** contacts.hierarchy_level: the DB refuses any update to a level-less customer when order hierarchy is on. */
   hierarchyLevel?: number | null;
+  /** contacts.dms_rights, straight from the row. Undefined until the column exists: nothing granted. */
+  dmsRights?: unknown;
   /**
    * Called after any successful write. Pass the page's FULL reload (e.g.
    * `refreshAll`), never a local setState: a block that refetches itself
@@ -74,6 +77,7 @@ async function call(method: 'POST' | 'PATCH' | 'DELETE', contactId: string, payl
 
 export function PortalAccessBlock({
   contactId,
+  dmsRights,
   portalEmail,
   portalAccess,
   portalAccessRevokedAt,
@@ -441,6 +445,10 @@ export function PortalAccessBlock({
         </p>
       )}
       {seatsLine && <p className="text-caption text-muted-foreground">{seatsLine}</p>}
+      {/* Rights for a customer with no login are a promise the portal cannot keep. */}
+      {contactId && active && (
+        <DmsRightsBlock contactId={contactId} rights={dmsRights} onChanged={onChanged} />
+      )}
       {error && (
         <p className="text-caption text-destructive" role="alert">
           {error}
