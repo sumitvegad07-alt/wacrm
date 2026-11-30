@@ -83,7 +83,8 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { POST } from "./route";
+import { POST, PUT } from "./route";
+import { requireRole, UnauthorizedError } from "@/lib/auth/account";
 
 function post(body: unknown) {
   return POST(
@@ -205,5 +206,44 @@ describe("POST /api/portal-access handler", () => {
     expect(res.status).toBe(400);
     expect(body.error).toBe("Signups not allowed for this instance");
     expect(h.deleteUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("PUT /api/portal-access handler", () => {
+  function put(body: unknown, raw?: string) {
+    return PUT(
+      new NextRequest("http://localhost/api/portal-access", {
+        method: "PUT",
+        body: raw ?? JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      })
+    );
+  }
+
+  it("answers 400, not 500, when rights is not an object", async () => {
+    const res = await put({ contact_id: "c1", rights: null });
+    expect(res.status).toBe(400);
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("answers 400 when the body is not JSON at all", async () => {
+    const res = await put(null, "not json");
+    expect(res.status).toBe(400);
+  });
+
+  it("checks the caller before the body: a refused caller with a bad body gets 401, not 400", async () => {
+    vi.mocked(requireRole).mockRejectedValueOnce(new UnauthorizedError());
+    const res = await put({ contact_id: "c1", rights: null });
+    expect(res.status).toBe(401);
+  });
+
+  it("saves only the eight keys, scoped to the caller's account", async () => {
+    const res = await put({ contact_id: "c1", rights: { place_order: true, is_superadmin: true } });
+    expect(res.status).toBe(200);
+    const w = h.writes.find((x) => (x.payload as Record<string, unknown>).dms_rights);
+    const saved = (w!.payload as { dms_rights: Record<string, boolean> }).dms_rights;
+    expect(Object.keys(saved)).toHaveLength(8);
+    expect(saved.place_order).toBe(true);
+    expect(w!.filters).toContain("eq:account_id");
   });
 });

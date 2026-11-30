@@ -303,7 +303,6 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** Reset a portal password. There is no self-service reset. */
 /**
  * Exported for its test: a browser may send anything, and `dms_rights` is a jsonb
  * column, so an unfiltered body would be stored verbatim. Only the eight keys
@@ -318,9 +317,21 @@ export function planRightsUpdate(raw: unknown): DmsRights {
 
 export async function PUT(req: NextRequest) {
   try {
-    const body = await req.json();
-    const rights = planRightsUpdate(body?.rights);
+    // The gate comes first: an unauthenticated caller must get 401/403, never a
+    // validation message about a body they had no right to send.
     const ctx = await requireRole("admin");
+
+    // A malformed body is the client's mistake, not a server fault: answer 400
+    // here rather than let a plain Error reach toErrorResponse (500 + console.error).
+    let body: { contact_id?: unknown; rights?: unknown } | null;
+    let rights: DmsRights;
+    try {
+      body = await req.json();
+      rights = planRightsUpdate(body?.rights);
+    } catch {
+      return NextResponse.json({ error: "rights must be an object" }, { status: 400 });
+    }
+
     const sb = admin();
 
     // loadOwnContact already refuses a contact in another account and words the
@@ -341,6 +352,7 @@ export async function PUT(req: NextRequest) {
   }
 }
 
+/** Reset a portal password. There is no self-service reset. */
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
