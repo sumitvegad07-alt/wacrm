@@ -260,10 +260,11 @@ is already admin-only.
    portal login is backfilled with **all eight rights true**, because a distributor
    can already place orders, add shops, dispatch and record payments today (Plans 4
    and 6). A *new* login defaults to `place_order`, `add_shop`, `view_reports`. This
-   is the exact failure mode of the Route-rights backfill, where an
-   `UPDATE … FROM` that matched a target row twice silently took a right away — so
-   the backfill builds one object per contact with `jsonb_object_agg` and merges
-   once (R3).
+   is the failure mode the Route-rights backfill hit, where an `UPDATE … FROM`
+   matched one target row twice and PostgreSQL silently applied only one of the
+   matches. **Both backfills here are deliberately `UPDATE … WHERE` with a literal
+   object and no `FROM` clause at all** — one row per target, nothing to double-match.
+   The scenario still asserts the outcome rather than trusting the shape (R3).
 2. **`add_shop` can only narrow, never widen.** The account switch
    `accounts.settings->'dms_settings'->>'allow_customer_create'` stays the master;
    the effective answer is `account_switch AND contact_right`. A company that has
