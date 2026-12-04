@@ -342,6 +342,20 @@ UPDATE public.contacts
    AND dms_rights = '{}'::jsonb;
 
 -- ── 4. The portal learns its own rights in one round trip ────
+--
+-- !! THE BODY BELOW IS NOT AUTHORITATIVE. CORRECTED 2026-11-30 !!
+-- The first draft of this plan copied portal_me() from 20261108110000, which is
+-- NOT its newest definition: 20261116110000_portal_dispatch_and_route.sql
+-- redefined it and added 'collection_route'. Re-issuing the older body would
+-- have silently DELETED that key from every distributor's payload — a
+-- production regression committed by a migration whose stated blast radius was
+-- "one jsonb key added". The implementer caught it before it shipped.
+--
+-- So: find the newest definition first and build on THAT, every time.
+--   grep -rln "FUNCTION public.portal_me()" supabase/migrations/*.sql | sort | tail -1
+-- Add only the 'rights' key. Change nothing else, delete nothing, and keep the
+-- comments the live body carries.
+--
 -- `add_shop` is reported as the EFFECTIVE answer — the company's account switch
 -- AND the contact's right — because a screen only ever wants the effective one,
 -- and portal_can_create_customer() stays the single place that rule lives.
@@ -368,6 +382,9 @@ AS $$
            'account_name',        a.name,
            'currency',            coalesce(a.default_currency, 'INR'),
            'timezone',            public.account_timezone(c.account_id),
+           -- Added by 20261116110000. Absent from this plan's first draft; see
+           -- the warning above.
+           'collection_route',    coalesce(c.portal_collection_route, 'direct'),
            'rights',              jsonb_build_object(
              'place_order',     (c.dms_rights ->> 'place_order')     = 'true',
              'add_shop',        public.portal_can_create_customer()
