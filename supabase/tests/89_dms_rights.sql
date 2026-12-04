@@ -550,6 +550,11 @@ INSERT INTO public.employee_roles(id, account_id, name, permissions, status) VAL
    '{"create_dispatch":false,"view_dispatch":true}', 'active');
 \ir ../migrations/20261130140000_dispatch_marking_permissions.sql
 RESET ROLE;
+SELECT quote_literal(permissions::text) AS perm_after_first FROM public.employee_roles
+ WHERE id = 'e8900000-0000-0000-0000-000000000001' \gset
+-- Second run of the SAME shipped file: X43 compares against what the first left.
+\ir ../migrations/20261130140000_dispatch_marking_permissions.sql
+RESET ROLE;
 SELECT set_config('test.uid', :ADMIN_A, false);
 
 SELECT qa('X39 a role holding create_dispatch exists, so X40 aggregates a real set',
@@ -581,9 +586,14 @@ SELECT qa('X42 the backfill MERGED rather than replaced',
        AND (permissions ->> 'create_dispatch') IS DISTINCT FROM 'true')
   AND (SELECT permissions ->> 'edit_dispatch' FROM public.employee_roles
         WHERE id = 'e8900000-0000-0000-0000-000000000001') = 'true',
-  'holding create_dispatch is the ONLY way to have been given the new key');
+  'holding create_dispatch is the ONLY way to have been given the new key. The edit_dispatch check is defence in depth against other column-damaging mutations (a partial replace, or a stripped key), not what detects replace-vs-merge');
 
-SELECT qa('X43 running the backfill twice changes nothing (idempotent)',
+SELECT qa('X43 a second run of the backfill changes nothing (idempotent)',
+  (SELECT permissions FROM public.employee_roles
+    WHERE id = 'e8900000-0000-0000-0000-000000000001') = :perm_after_first::jsonb,
+  'second-run object equals first-run object');
+
+SELECT qa('X43b the dispatcher holds exactly its three rights plus the two new keys',
   (SELECT permissions FROM public.employee_roles
     WHERE id = 'e8900000-0000-0000-0000-000000000001')
   = '{"create_dispatch":true,"view_dispatch":true,"edit_dispatch":true,
