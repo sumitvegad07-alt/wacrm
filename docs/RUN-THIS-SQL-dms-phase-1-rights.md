@@ -13,7 +13,7 @@ Until now a distributor with a login could do everything the portal offers.
 This adds a list of **eight things** you can set for each distributor
 separately (five of them are enforced now, three later; more below):
 
-1. Place order to the company
+1. Place orders (to the company, and for his shops)
 2. Add a shop
 3. Approve or reject sales orders
 4. Create dispatch
@@ -54,11 +54,30 @@ distributor portal). Do it the other way round and creating a distributor login
 fails outright, because the new admin app writes to a place that does not exist
 until this block is pasted.
 
+The same thing in the other direction: if the new **portal** goes live before
+this block is pasted, the database sends it no list of rights at all, and
+**every button disappears for every distributor at once** (new order, record
+payment, dispatch, add a shop, the Reports menu). Nothing is broken in the data;
+paste this block and reload and they all come back.
+
+If creating a login still says *"column contacts.dms_rights does not exist"*
+right after you paste this, wait a minute and try again. The database's
+front door takes a short while to notice a new column.
+
 Between pasting and deploying, **avoid creating a new distributor login.** An
 existing distributor is unaffected either way. Only a login made in that gap
 would start with no rights, until you tick the boxes for them.
 
 ## What to check afterwards
+
+Do these checks **once both apps are live**. The tick boxes are part of the new
+admin app, so before it is deployed there is nothing to see, and that does not
+mean the SQL failed.
+
+**Pasting any of the three blocks a second time is safe.** One exception: if you
+created a distributor login after pasting but before deploying, that login
+holds no rights yet, and pasting *this* block again would give it all eight.
+Tick its boxes by hand instead of re-pasting.
 
 1. Open a distributor who has access. Eight boxes should show, all ticked.
 2. Open a customer who has no access. No boxes should show.
@@ -82,9 +101,11 @@ would start with no rights, until you tick the boxes for them.
 --    nothing can be naming it yet — grep for "dms_rights" across wacrm-web,
 --    ozzo-dms and wacrm-mobile returns nothing. The screens that read this
 --    contact use .select("*"), so it arrives without any edit.
--- 3. A new trigger, policy or constraint on a written table? None. No CHECK
---    either: portal_right() compares to the text 'true', so a value that is not
---    a boolean is simply not granted rather than an error on read.
+-- 3. A new trigger, policy or constraint on a written table? No new one, and no
+--    CHECK: portal_right() compares to the text 'true', so a value that is not
+--    a boolean is simply not granted rather than an error on read. But the
+--    EXISTING guard trigger on contacts is re-issued (section 2) so that
+--    dms_rights is a guarded column — see the note there.
 -- 4. Can an existing row fail the new rule? No. NOT NULL carries a DEFAULT, so
 --    every one of the existing contacts is filled by the ALTER itself.
 -- 5. What happens to a tenant who has not configured this? Nothing. A tenant
@@ -93,10 +114,11 @@ would start with no rights, until you tick the boxes for them.
 --    product line.
 --
 -- Blast radius: one column with a default, one new function (portal_right), one
--- UPDATE over contacts that have a portal login, and ONE EXISTING FUNCTION
+-- UPDATE over contacts that have a portal login, and TWO EXISTING FUNCTIONS
 -- REPLACED: portal_me() is re-issued with its current body plus the single new
--- 'rights' key and nothing else changed. No other function, policy or trigger
--- is touched.
+-- 'rights' key, and guard_contact_portal_columns() (with its trigger) is
+-- re-issued with its current body plus dms_rights. No other function, policy or
+-- trigger is touched.
 -- ============================================================
 
 begin;
@@ -111,6 +133,85 @@ COMMENT ON COLUMN public.contacts.dms_rights IS
   'An absent key means NOT granted. Read only through portal_right(text). '
   'dispatch_goods is deliberately not spelled create_dispatch, which is an '
   'employee role permission — two namespaces sharing a string is a grep that lies.';
+
+-- ── 1b. The column is guarded the moment it exists ───────────
+-- contacts has ONE update policy: any tenant member from `agent` up. A row policy
+-- cannot restrict COLUMNS, so without this any salesman could PATCH a distributor
+-- through the API and open every gate below — or switch every right off. The
+-- rights are set by the portal-access route (service role) and nowhere else.
+--
+-- The body below is guard_contact_portal_columns() EXACTLY as
+-- 20261116100000_portal_record_payment.sql left it (seven columns), plus
+-- dms_rights in the UPDATE comparison and in the INSERT test. Nothing else is
+-- changed. A future migration that re-issues this function must carry
+-- dms_rights along, or it silently unguards the column again.
+CREATE OR REPLACE FUNCTION public.guard_contact_portal_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO public
+AS $$
+BEGIN
+  -- Cheapest test first. Nothing about the login changed, so there is nothing
+  -- to guard, and every ordinary write to this very busy table leaves here.
+  IF TG_OP = 'UPDATE' AND NOT (
+         NEW.portal_user_id           IS DISTINCT FROM OLD.portal_user_id
+      OR NEW.portal_email             IS DISTINCT FROM OLD.portal_email
+      OR NEW.portal_access            IS DISTINCT FROM OLD.portal_access
+      OR NEW.portal_access_revoked_at IS DISTINCT FROM OLD.portal_access_revoked_at
+      OR NEW.portal_access_set_by     IS DISTINCT FROM OLD.portal_access_set_by
+      OR NEW.portal_access_set_at     IS DISTINCT FROM OLD.portal_access_set_at
+      OR NEW.portal_collection_route  IS DISTINCT FROM OLD.portal_collection_route
+      OR NEW.dms_rights               IS DISTINCT FROM OLD.dms_rights) THEN
+    RETURN NEW;
+  END IF;
+
+  -- An INSERT that mentions none of them is an ordinary new customer. A new
+  -- contact legitimately starts with no rights, so '{}' is let through.
+  IF TG_OP = 'INSERT'
+     AND NEW.portal_user_id IS NULL
+     AND NEW.portal_email IS NULL
+     AND NEW.portal_access IS NOT TRUE
+     AND NEW.portal_access_revoked_at IS NULL
+     AND NEW.portal_access_set_by IS NULL
+     AND NEW.portal_access_set_at IS NULL
+     AND coalesce(NEW.portal_collection_route, 'direct') = 'direct'
+     AND NEW.dms_rights = '{}'::jsonb THEN
+    RETURN NEW;
+  END IF;
+
+  -- Not an end-user API role: the service role (which is what the
+  -- portal-access route uses), the SQL editor, a migration, a DBA.
+  IF coalesce(current_setting('role', true), 'none') NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  -- A platform superadmin signed in as an ordinary user.
+  IF to_regprocedure('public.is_superadmin()') IS NOT NULL
+     AND public.is_superadmin() THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Portal logins are changed on the customer page, not directly. Use Provide DMS Access.'
+    USING ERRCODE = 'insufficient_privilege';
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION public.guard_contact_portal_columns() OWNER TO postgres;
+
+-- AND THE TRIGGER, whose UPDATE OF list must name the column or an UPDATE touching
+-- only dms_rights never reaches the function (the Q15 lesson, 20261116100000).
+-- Named so it sorts AFTER trg_enforce_portal_seat_cap ('e' < 'g'): the seat
+-- trigger may clear portal_access_revoked_at itself, and this guard must judge
+-- the record as it will actually be written. Keep the name.
+DROP TRIGGER IF EXISTS trg_guard_contact_portal_columns ON public.contacts;
+CREATE TRIGGER trg_guard_contact_portal_columns
+  BEFORE INSERT OR UPDATE OF
+    portal_user_id, portal_email, portal_access, portal_access_revoked_at,
+    portal_access_set_by, portal_access_set_at, portal_collection_route, dms_rights
+  ON public.contacts
+  FOR EACH ROW EXECUTE FUNCTION public.guard_contact_portal_columns();
 
 -- ── 2. One way to ask ────────────────────────────────────────
 -- Compared against the TEXT 'true', not cast with ::boolean. A cast raises on a
@@ -170,7 +271,8 @@ UPDATE public.contacts
 --
 -- Everything else in this body is the CURRENT portal_me, kept as it is: that
 -- includes 'collection_route' and the currency comment below. Only 'rights' is
--- new.
+-- new, and every right is coalesced to a real false: an absent key made
+-- `(c.dms_rights ->> 'x') = 'true'` NULL, and jsonb_build_object keeps a NULL.
 CREATE OR REPLACE FUNCTION public.portal_me()
 RETURNS jsonb
 LANGUAGE sql
@@ -200,15 +302,15 @@ AS $$
            'timezone',            public.account_timezone(c.account_id),
            'collection_route',    coalesce(c.portal_collection_route, 'direct'),
            'rights',              jsonb_build_object(
-             'place_order',     (c.dms_rights ->> 'place_order')     = 'true',
-             'add_shop',        public.portal_can_create_customer()
-                                  and (c.dms_rights ->> 'add_shop')  = 'true',
-             'approve_orders',  (c.dms_rights ->> 'approve_orders')  = 'true',
-             'dispatch_goods',  (c.dms_rights ->> 'dispatch_goods')  = 'true',
-             'mark_in_transit', (c.dms_rights ->> 'mark_in_transit') = 'true',
-             'mark_delivered',  (c.dms_rights ->> 'mark_delivered')  = 'true',
-             'record_payment',  (c.dms_rights ->> 'record_payment')  = 'true',
-             'view_reports',    (c.dms_rights ->> 'view_reports')    = 'true')
+             'place_order',     coalesce((c.dms_rights ->> 'place_order') = 'true', false),
+             'add_shop',        coalesce(public.portal_can_create_customer()
+                                  and (c.dms_rights ->> 'add_shop') = 'true', false),
+             'approve_orders',  coalesce((c.dms_rights ->> 'approve_orders') = 'true', false),
+             'dispatch_goods',  coalesce((c.dms_rights ->> 'dispatch_goods') = 'true', false),
+             'mark_in_transit', coalesce((c.dms_rights ->> 'mark_in_transit') = 'true', false),
+             'mark_delivered',  coalesce((c.dms_rights ->> 'mark_delivered') = 'true', false),
+             'record_payment',  coalesce((c.dms_rights ->> 'record_payment') = 'true', false),
+             'view_reports',    coalesce((c.dms_rights ->> 'view_reports') = 'true', false))
          )
     from public.portal_caller() pc
     join public.contacts c on c.id = pc.contact_id

@@ -32,6 +32,13 @@ Paste all three blocks first, then deploy the two apps. See the end of
 
 ## What to check afterwards
 
+Do these checks **once both apps are live**. The two new entries are on the new
+admin app's Roles screen; before it is deployed they are not listed, and that
+does not mean the SQL failed.
+
+Pasting this block again is safe: roles that already have the two keys are left
+exactly as they are.
+
 1. Open **Team → Roles → Dispatch**. The two new entries are listed.
 2. Open a role that creates dispatches. Both are ticked.
 3. Open a role that does not. Neither is ticked.

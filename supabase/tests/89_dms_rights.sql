@@ -99,6 +99,54 @@ UPDATE public.contacts
    SET portal_access = true, portal_access_revoked_at = NULL
  WHERE id = :DIST_A2;
 
+-- ── X3d-X3h — an ordinary employee cannot rewrite a distributor's rights ──
+-- contacts_update is a ROW policy open to every tenant member from agent up, and
+-- row policies cannot restrict COLUMNS. Without the guard on dms_rights a salesman
+-- can PATCH /rest/v1/contacts and open every gate, or switch every right off.
+-- The writers that must keep working are the service role (the portal-access
+-- route), the table owner (this file, migrations) and a platform superadmin.
+RESET ROLE;
+SELECT set_config('test.uid', :ADMIN_A, false);
+UPDATE public.contacts
+   SET dms_rights = '{"place_order":true,"add_shop":true,"approve_orders":true,
+                      "dispatch_goods":true,"mark_in_transit":true,"mark_delivered":true,
+                      "record_payment":true,"view_reports":true}'::jsonb
+ WHERE id = :DIST_A1;
+
+SET ROLE authenticated;
+SELECT qa_refused('X3d an API caller cannot switch a distributor''s rights OFF',
+  $$ UPDATE public.contacts SET dms_rights = '{}'::jsonb
+      WHERE id = 'cc000000-0000-0000-0000-0000000000a1' $$);
+SELECT qa_refused('X3e nor merge one key into the object',
+  $$ UPDATE public.contacts SET dms_rights = dms_rights || '{"record_payment": false}'::jsonb
+      WHERE id = 'cc000000-0000-0000-0000-0000000000a1' $$);
+SELECT qa_refused('X3f nor create a contact that arrives already holding rights',
+  $$ INSERT INTO public.contacts (account_id, user_id, name, phone, dms_rights)
+     VALUES ('aaaa0000-0000-0000-0000-000000000001', '11110000-0000-0000-0000-000000000001', 'X3f sneaky', '6489990002',
+             '{"place_order":true}'::jsonb) $$);
+SELECT qa_allowed('X3g an ordinary edit to the same contact still works',
+  $$ UPDATE public.contacts SET address = 'X3g new address'
+      WHERE id = 'cc000000-0000-0000-0000-0000000000a1' $$);
+SELECT qa_allowed('X3h and a new contact with no rights (the default) can still be created',
+  $$ INSERT INTO public.contacts (account_id, user_id, name, phone)
+     VALUES ('aaaa0000-0000-0000-0000-000000000001', '11110000-0000-0000-0000-000000000001', 'X3h plain', '6489990001') $$);
+RESET ROLE;
+SELECT set_config('test.uid', :ADMIN_A, false);
+SELECT qa('X3i the rights really did not move',
+  (SELECT count(*) FROM jsonb_each((SELECT dms_rights FROM public.contacts WHERE id = :DIST_A1))
+    WHERE value = 'true'::jsonb) = 8
+  AND NOT EXISTS (SELECT 1 FROM public.contacts WHERE phone = '6489990002'),
+  'assert the ROW, not the error');
+DELETE FROM public.contacts WHERE phone IN ('6489990001', '6489990002');
+UPDATE public.contacts SET address = NULL WHERE id = :DIST_A1 AND address = 'X3g new address';
+
+SET LOCAL ROLE service_role;
+UPDATE public.contacts SET dms_rights = dms_rights || '{"view_reports": false}'::jsonb WHERE id = :DIST_A1;
+RESET ROLE;
+SELECT qa('X3j the service role (the portal-access route) may change them',
+  (SELECT dms_rights ->> 'view_reports' FROM public.contacts WHERE id = :DIST_A1) = 'false');
+UPDATE public.contacts SET dms_rights = dms_rights || '{"view_reports": true}'::jsonb WHERE id = :DIST_A1;
+
 -- ── portal_right as the distributor ──────────────────────────
 RESET ROLE;
 SELECT set_config('test.uid', :PORTAL_U_A1, false);

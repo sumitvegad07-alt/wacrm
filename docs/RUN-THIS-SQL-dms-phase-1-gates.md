@@ -51,6 +51,13 @@ Paste all three blocks first, then deploy the two apps. See the end of
 
 ## What to check afterwards
 
+Do these checks **once both apps are live**. The tick boxes and the hidden
+buttons belong to the new apps; before they are deployed there is nothing to
+see, and that does not mean the SQL failed.
+
+Pasting this block again is safe: it only replaces functions, and replacing them
+twice changes nothing.
+
 1. Sign in to the portal as a distributor who has all eight. Everything works
    as before.
 2. In Customers, untick **Record payment** for a test distributor. Reload their

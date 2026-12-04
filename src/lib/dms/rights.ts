@@ -9,7 +9,11 @@
  * src/lib/auth/dispatch-marking-permissions.test.ts pins the separation.
  */
 export const DMS_RIGHTS = [
-  { key: 'place_order', label: 'Place order to the company' },
+  {
+    key: 'place_order',
+    label: 'Place orders (to the company, and for his shops)',
+    hint: 'One right for both: unticking it also stops him entering orders for his own shops.',
+  },
   {
     key: 'add_shop',
     label: 'Add a shop',
