@@ -224,3 +224,113 @@ BEGIN
   END;
 END
 $$;
+
+
+-- ============================================================
+-- F — 20261204140000: the legacy backfill, and a corrected total
+--
+-- Two faults the first accounting migration left. Both are about the same
+-- assumption — that amount_received is always the sum of the payment rows —
+-- and the first of them would have erased the founder's only settled invoice.
+-- ============================================================
+
+\set INV_LEGACY '''ff000000-0000-0000-0000-00000000a005'''
+\set INV_PART   '''ff000000-0000-0000-0000-00000000a006'''
+\set INV_RAISE  '''ff000000-0000-0000-0000-00000000a007'''
+
+-- Invoices exactly as the OLD "Mark Paid" button left them: a figure in
+-- amount_received, a paid_at, and no payment row anywhere.
+INSERT INTO public.platform_invoices
+  (id, invoice_no, series, fy, seq, invoice_date, client_name, gst_enabled,
+   gst_type, gst_rate, subtotal, taxable_value, total, amount_received, status, paid_at)
+VALUES
+  (:INV_LEGACY, 'OZZO/99-00/B005', 'non_gst', '99-00', 5, '2026-12-02', 'Legacy Paid Party',
+   false, null, 0, 13500, 13500, 13500, 13500, 'paid', '2026-12-02'),
+  (:INV_PART, 'OZZO/99-00/B006', 'non_gst', '99-00', 6, '2026-12-02', 'Legacy Part Party',
+   false, null, 0, 10000, 10000, 10000, 4000, 'part_paid', null),
+  (:INV_RAISE, 'OZZO/99-00/B007', 'non_gst', '99-00', 7, '2026-12-02', 'Raise Party',
+   false, null, 0, 13500, 13500, 13500, 13500, 'paid', '2026-12-02')
+ON CONFLICT (id) DO NOTHING;
+
+SELECT qa('F0 the legacy fixture exists, so F1-F8 measure something',
+  (SELECT count(*) FROM public.platform_invoices
+    WHERE id IN (:INV_LEGACY, :INV_PART, :INV_RAISE)) = 3
+  AND (SELECT count(*) FROM public.platform_payments
+        WHERE invoice_id IN (:INV_LEGACY, :INV_PART, :INV_RAISE)) = 0,
+  'a legacy invoice must start with money and NO receipt');
+
+-- THE ORDER PROBLEM. The runner applies every migration BEFORE any scenario
+-- file, so by the time the backfill ran these rows did not exist and it saw
+-- nothing. The pre-state is built above and the REAL migration is re-executed
+-- from the REAL file — it is idempotent by construction, and \ir resolves
+-- relative to THIS file rather than psql's working directory. Re-running the
+-- shipped file is the point: a copy of the logic pasted in here would pass
+-- while the migration itself was wrong. Same reasoning as 89_dms_rights.
+\ir ../migrations/20261204140000_partner_invoice_total_resync.sql
+
+SELECT qa('F1 a paid invoice settled before receipts existed KEEPS its money',
+  -- THE ONE THAT MATTERS. The first draft of this migration recomputed from
+  -- the payments without backfilling them, which found zero and would have
+  -- put every settled invoice in the book back to Issued with nothing
+  -- received — erasing the record that the customer had paid at all.
+  (SELECT amount_received FROM public.platform_invoices WHERE id = :INV_LEGACY) = 13500
+  AND (SELECT status FROM public.platform_invoices WHERE id = :INV_LEGACY) = 'paid');
+
+SELECT qa('F2 and keeps the date it was paid on',
+  (SELECT paid_at FROM public.platform_invoices WHERE id = :INV_LEGACY) = DATE '2026-12-02');
+
+SELECT qa('F3 it now HAS the receipt that was always implied',
+  (SELECT count(*) FROM public.platform_payments WHERE invoice_id = :INV_LEGACY) = 1
+  AND (SELECT amount FROM public.platform_payments WHERE invoice_id = :INV_LEGACY) = 13500);
+
+SELECT qa('F4 the receipt admits the method was never recorded',
+  -- Inventing "UPI" for money whose method nobody wrote down would be a worse
+  -- lie than saying it is unknown.
+  (SELECT mode FROM public.platform_payments WHERE invoice_id = :INV_LEGACY) = 'other'
+  AND (SELECT reference FROM public.platform_payments WHERE invoice_id = :INV_LEGACY)
+      = 'Recorded before receipts existed');
+
+SELECT qa('F5 a part-paid legacy invoice keeps its part, and stays part paid',
+  (SELECT amount_received FROM public.platform_invoices WHERE id = :INV_PART) = 4000
+  AND (SELECT status FROM public.platform_invoices WHERE id = :INV_PART) = 'part_paid');
+
+-- Running the whole migration a second time must create nothing further.
+\ir ../migrations/20261204140000_partner_invoice_total_resync.sql
+
+SELECT qa('F6 running the backfill twice does not double the receipts',
+  (SELECT count(*) FROM public.platform_payments
+    WHERE invoice_id IN (:INV_LEGACY, :INV_PART)) = 2
+  AND (SELECT amount_received FROM public.platform_invoices WHERE id = :INV_LEGACY) = 13500);
+
+-- ── a correction that moves the total ───────────────────────
+UPDATE public.platform_invoices
+   SET total = 15000, taxable_value = 15000, subtotal = 15000
+ WHERE id = :INV_RAISE;
+
+SELECT qa('F7 raising the total of a PAID invoice re-opens the balance',
+  -- Without the resync trigger the status stayed 'paid' with 1,500 owed and
+  -- nothing on the outstanding report — a balance nobody would ever chase.
+  (SELECT status FROM public.platform_invoices WHERE id = :INV_RAISE) = 'part_paid'
+  AND (SELECT amount_received FROM public.platform_invoices WHERE id = :INV_RAISE) = 13500
+  AND (SELECT paid_at FROM public.platform_invoices WHERE id = :INV_RAISE) IS NULL);
+
+UPDATE public.platform_invoices
+   SET total = 13500, taxable_value = 13500, subtotal = 13500
+ WHERE id = :INV_RAISE;
+
+SELECT qa('F8 and correcting it back settles it again',
+  (SELECT status FROM public.platform_invoices WHERE id = :INV_RAISE) = 'paid'
+  AND (SELECT paid_at FROM public.platform_invoices WHERE id = :INV_RAISE) IS NOT NULL);
+
+-- The recompute UPDATEs platform_invoices, which is what the trigger watches.
+-- If the WHEN clause ever stops guarding it, this is where the run dies with
+-- "stack depth limit exceeded" rather than three screens later.
+SELECT qa('F9 a correction that does not touch the total changes nothing',
+  (SELECT status FROM public.platform_invoices WHERE id = :INV_LEGACY) = 'paid');
+
+UPDATE public.platform_invoices SET client_name = 'Legacy Paid Party Ltd'
+ WHERE id = :INV_LEGACY;
+
+SELECT qa('F10 and editing a name on a paid invoice leaves its money alone',
+  (SELECT amount_received FROM public.platform_invoices WHERE id = :INV_LEGACY) = 13500
+  AND (SELECT status FROM public.platform_invoices WHERE id = :INV_LEGACY) = 'paid');
