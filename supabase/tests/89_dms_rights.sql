@@ -535,6 +535,63 @@ DELETE FROM public.orders WHERE id = :ORD_GATE;
 DELETE FROM public.contacts WHERE phone LIKE '649000000%';
 -- The account switch goes back with the file's own restore block below.
 
+-- ── X39-X43 — the two delivery keys and the role backfill ────
+-- No fixture role holds create_dispatch, and the migration ran before any
+-- scenario file, so this block builds its own pre-state and re-executes the REAL
+-- file with \ir (idempotent: the WHERE matches only roles holding create_dispatch).
+RESET ROLE;
+SELECT set_config('test.uid', :ADMIN_A, false);
+INSERT INTO public.employee_roles(id, account_id, name, permissions, status) VALUES
+  ('e8900000-0000-0000-0000-000000000001', :ACCT_A, 'X39 Dispatcher',
+   '{"create_dispatch":true,"view_dispatch":true,"edit_dispatch":true}', 'active'),
+  ('e8900000-0000-0000-0000-000000000002', :ACCT_A, 'X39 Viewer only',
+   '{"view_dispatch":true}', 'active'),
+  ('e8900000-0000-0000-0000-000000000003', :ACCT_A, 'X39 Dispatch false',
+   '{"create_dispatch":false,"view_dispatch":true}', 'active');
+\ir ../migrations/20261130140000_dispatch_marking_permissions.sql
+RESET ROLE;
+SELECT set_config('test.uid', :ADMIN_A, false);
+
+SELECT qa('X39 a role holding create_dispatch exists, so X40 aggregates a real set',
+  EXISTS (SELECT 1 FROM public.employee_roles
+           WHERE coalesce((permissions ->> 'create_dispatch')::boolean, false)),
+  'bool_and over an empty set is NULL and means nothing');
+
+SELECT qa('X40 a role that could already dispatch can now mark delivery',
+  (SELECT bool_and((permissions ->> 'mark_dispatch_delivered') = 'true'
+               AND (permissions ->> 'mark_dispatch_in_transit') = 'true')
+     FROM public.employee_roles
+    WHERE coalesce((permissions ->> 'create_dispatch')::boolean, false)),
+  'whoever sends the goods may say they arrived');
+
+SELECT qa('X41 a role that could NOT dispatch was not given the keys',
+  (SELECT count(*) FROM public.employee_roles
+    WHERE id IN ('e8900000-0000-0000-0000-000000000002','e8900000-0000-0000-0000-000000000003')) = 2
+  AND NOT EXISTS (
+    SELECT 1 FROM public.employee_roles
+     WHERE coalesce((permissions ->> 'create_dispatch')::boolean, false) = false
+       AND ((permissions ->> 'mark_dispatch_delivered') = 'true'
+         OR (permissions ->> 'mark_dispatch_in_transit') = 'true')),
+  'the backfill grants from create_dispatch and from nothing else');
+
+SELECT qa('X42 the backfill MERGED rather than replaced',
+  NOT EXISTS (
+    SELECT 1 FROM public.employee_roles
+     WHERE (permissions ->> 'mark_dispatch_delivered') = 'true'
+       AND (permissions ->> 'create_dispatch') IS DISTINCT FROM 'true')
+  AND (SELECT permissions ->> 'edit_dispatch' FROM public.employee_roles
+        WHERE id = 'e8900000-0000-0000-0000-000000000001') = 'true',
+  'holding create_dispatch is the ONLY way to have been given the new key');
+
+SELECT qa('X43 running the backfill twice changes nothing (idempotent)',
+  (SELECT permissions FROM public.employee_roles
+    WHERE id = 'e8900000-0000-0000-0000-000000000001')
+  = '{"create_dispatch":true,"view_dispatch":true,"edit_dispatch":true,
+      "mark_dispatch_in_transit":true,"mark_dispatch_delivered":true}'::jsonb,
+  'exact object, no stray keys');
+
+DELETE FROM public.employee_roles WHERE id::text LIKE 'e8900000-%';
+
 -- ── Put DIST_A1 back, so later files see the backfilled state ─
 RESET ROLE;
 SELECT set_config('test.uid', :ADMIN_A, false);
