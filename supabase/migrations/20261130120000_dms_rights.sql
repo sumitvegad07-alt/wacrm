@@ -24,9 +24,11 @@
 --    is reachable only through portal_caller(), which already requires the DMS
 --    product line.
 --
--- Blast radius: one column with a default, one new function, one UPDATE over
--- contacts that have a portal login, and one jsonb key added to portal_me's
--- return. No existing policy, trigger or function is altered.
+-- Blast radius: one column with a default, one new function (portal_right), one
+-- UPDATE over contacts that have a portal login, and ONE EXISTING FUNCTION
+-- REPLACED: portal_me() is re-issued with its current body plus the single new
+-- 'rights' key and nothing else changed. No other function, policy or trigger
+-- is touched.
 -- ============================================================
 
 begin;
