@@ -31,7 +31,7 @@ in two columns. Untick one and that distributor can no longer do it.
 Every distributor who already has a login is given **all eight** the moment you
 paste this — including one whose access is currently switched off, so that
 switching them back on later does not take anything away. A distributor you set
-up *after* this starts with three: **Place order, Add a shop, See reports**. Tick
+up *after* this (once the new admin screen is live) starts with three: **Place order, Add a shop, See reports**. Tick
 the others when you want them to have them.
 
 A customer with no login is not touched.
@@ -41,6 +41,17 @@ A customer with no login is not touched.
 **"Add a shop" still obeys the company-wide switch in Settings → DMS.** The box
 on a distributor can only narrow it. It can never turn adding shops on for a
 company that has not enabled it.
+
+## Paste first, deploy second
+
+Paste all three blocks, **then** deploy the two apps (the admin app and the
+distributor portal). Do it the other way round and creating a distributor login
+fails outright, because the new admin app writes to a place that does not exist
+until this block is pasted.
+
+Between pasting and deploying, **avoid creating a new distributor login.** An
+existing distributor is unaffected either way. Only a login made in that gap
+would start with no rights, until you tick the boxes for them.
 
 ## What to check afterwards
 

@@ -25,6 +25,11 @@ and *View Dispatches* and nothing else.
 **Nothing uses these two yet.** The buttons that read them arrive in the next
 phase. They are registered now so you can build the roles in advance.
 
+## Order of work
+
+Paste all three blocks first, then deploy the two apps. See the end of
+`RUN-THIS-SQL-dms-phase-1-rights.md`, "Paste first, deploy second".
+
 ## What to check afterwards
 
 1. Open **Team → Roles → Dispatch**. The two new entries are listed.

@@ -10,15 +10,25 @@ it into Supabase → **SQL Editor** → **Run**.
 
 ## What it gives you
 
-The eight rights from the first block become real. Ten of the portal's actions
-now ask "is this distributor allowed?" before they save anything: placing an
-order, adding a shop, approving or rejecting an order, creating a dispatch,
-recording a payment and the rest. Asking in the database, not just on the
-screen, means a right cannot be got around.
+**Five of the eight rights are enforced from now on:** Place order, Add a shop,
+Create dispatch, Record payment and See reports. Nine of the portal's actions
+now ask "is this distributor allowed?" before they save or show anything, and
+one more, the add-a-shop check, is rewritten so it needs both switches (see
+below). Asking in the database, not just on the screen, means a right cannot be
+got around. This takes effect **the moment you paste this block**.
+
+**The other three do nothing yet:** Approve or reject sales orders, Mark In
+Transit and Mark Delivered. Ticking or unticking them is saved, but nothing
+reads them until a later phase, so unticking one does **not** stop that
+distributor from anything today.
 
 In the portal, what a distributor cannot do is **hidden, not broken**: the
 Reports menu item, and the add-shop, record-payment, dispatch and new-order
-buttons simply are not there.
+buttons simply are not there. The buttons disappear only once the new portal
+version is live. What the database refuses works from the moment you paste.
+
+> **Order matters:** paste all three blocks first, then deploy the two apps.
+> See the end of the first document, "Paste first, deploy second".
 
 ## The one rule worth knowing
 
@@ -28,10 +38,16 @@ cannot be added.
 
 ## What it does not touch
 
-No table and no column is changed, and no data is moved. It re-writes ten
-existing functions so each asks first, and re-writes the add-a-shop check.
+No table and no column is changed, and no data is moved. It re-writes nine
+existing functions so each asks first, and re-writes the add-a-shop check, so
+ten functions are re-issued in all.
 Every distributor who had a login before still has all eight, so on the day you
 paste this nobody finds a button missing.
+
+## Order of work
+
+Paste all three blocks first, then deploy the two apps. See the end of
+`RUN-THIS-SQL-dms-phase-1-rights.md`, "Paste first, deploy second".
 
 ## What to check afterwards
 
