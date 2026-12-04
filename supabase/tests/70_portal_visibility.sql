@@ -84,15 +84,24 @@ UPDATE public.contacts SET parent_id = :DIST_A1 WHERE id = :STK_A1;
 UPDATE public.contacts SET parent_id = :STK_A1  WHERE id = :DLR_A1;
 UPDATE public.contacts SET parent_id = :DIST_A2 WHERE id = :DLR_A2;
 
+-- Every login here holds all eight DMS rights, exactly as the 20261130120000
+-- backfill gave every login that existed when it was pasted. The migrations run
+-- BEFORE this file creates these contacts, so without this line they would carry
+-- the column default '{}' and every rights gate (20261130130000) would refuse them.
+\set ALL_RIGHTS '{"place_order":true,"add_shop":true,"approve_orders":true,"dispatch_goods":true,"mark_in_transit":true,"mark_delivered":true,"record_payment":true,"view_reports":true}'
+
 -- The logins, written as the SERVICE role: that is the portal-access route's
 -- own path and the only path Task 2's column guard allows.
 SET LOCAL ROLE service_role;
 UPDATE public.contacts SET portal_user_id = :PORTAL_U_A1, portal_email = 'dist-a1@portal.test',
-       portal_access = true, portal_access_set_at = now() WHERE id = :DIST_A1;
+       portal_access = true, portal_access_set_at = now(),
+       dms_rights = :'ALL_RIGHTS'::jsonb WHERE id = :DIST_A1;
 UPDATE public.contacts SET portal_user_id = :PORTAL_U_A2, portal_email = 'dist-a2@portal.test',
-       portal_access = true, portal_access_set_at = now() WHERE id = :DIST_A2;
+       portal_access = true, portal_access_set_at = now(),
+       dms_rights = :'ALL_RIGHTS'::jsonb WHERE id = :DIST_A2;
 UPDATE public.contacts SET portal_user_id = :PORTAL_U_B1, portal_email = 'dist-b1@portal.test',
-       portal_access = true, portal_access_set_at = now() WHERE id = :DIST_B1;
+       portal_access = true, portal_access_set_at = now(),
+       dms_rights = :'ALL_RIGHTS'::jsonb WHERE id = :DIST_B1;
 RESET ROLE;
 
 ALTER TABLE auth.users ENABLE TRIGGER on_auth_user_created;
