@@ -10,8 +10,8 @@ Supabase → **SQL Editor** → **Run**.
 ## What it gives you
 
 Until now a distributor with a login could do everything the portal offers.
-This adds a list of **eight things** you can allow or stop for each distributor
-separately:
+This adds a list of **eight things** you can set for each distributor
+separately (five of them are enforced now, three later; more below):
 
 1. Place order to the company
 2. Add a shop
@@ -24,7 +24,11 @@ separately:
 
 On your screen: **Customers → open a distributor → "Provide DMS Access"**. Once
 that customer has access switched on, eight tick boxes appear under the switch,
-in two columns. Untick one and that distributor can no longer do it.
+in two columns. Untick one and that distributor can no longer do it, but only for five of
+the eight: Place order, Add a shop, Create dispatch, Record payment and See
+reports. They take effect once you have pasted the next block. The other three
+(Approve or reject sales orders, Mark In Transit, Mark Delivered) are saved for
+a later phase and do not block anything yet.
 
 ## Nobody loses anything today
 
@@ -32,7 +36,8 @@ Every distributor who already has a login is given **all eight** the moment you
 paste this — including one whose access is currently switched off, so that
 switching them back on later does not take anything away. A distributor you set
 up *after* this (once the new admin screen is live) starts with three: **Place order, Add a shop, See reports**. Tick
-the others when you want them to have them.
+the others when you want them to have them (for the three that are not
+enforced yet, the tick is only remembered for later).
 
 A customer with no login is not touched.
 
