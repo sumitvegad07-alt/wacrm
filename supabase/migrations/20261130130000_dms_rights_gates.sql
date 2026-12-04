@@ -104,6 +104,9 @@ BEGIN
   END IF;
 
   -- add_shop: answered the way this function answers every refusal, with NULL.
+  -- NOTE: this gate is redundant with the portal_can_create_customer() check on the
+  -- next lines, which now includes add_shop itself. It is kept deliberately so the
+  -- function states its own requirement, but no scenario can detect its removal.
   IF NOT public.portal_right('add_shop') THEN
     RETURN NULL;
   END IF;
