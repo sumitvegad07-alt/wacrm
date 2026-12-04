@@ -97,6 +97,10 @@ export const PERMISSIONS = {
     EXPORT: 'export_dispatch',
     SHARE: 'share_dispatch',                    // share dispatch details (future)
     TRANSPORT_COMPULSORY: 'transport_compulsory', // field rule: require transport details
+    // Delivery, 2026-11-30. On the LOAD, not on the order — spec §4.1. A delivery
+    // boy holds MARK_DELIVERED and view_dispatch and nothing else.
+    MARK_IN_TRANSIT: 'mark_dispatch_in_transit',
+    MARK_DELIVERED: 'mark_dispatch_delivered',
   },
 
   // Expenses

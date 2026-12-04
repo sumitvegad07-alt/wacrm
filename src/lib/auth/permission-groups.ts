@@ -132,6 +132,9 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       { id: PERMISSIONS.DISPATCH.EXPORT, label: "Export Dispatch" },
       { id: PERMISSIONS.DISPATCH.SHARE, label: "Share Dispatch Details" },
       { id: PERMISSIONS.DISPATCH.TRANSPORT_COMPULSORY, label: "Transport Details Compulsory" },
+      { id: PERMISSIONS.DISPATCH.MARK_IN_TRANSIT, label: "Mark Dispatch In Transit" },
+      { id: PERMISSIONS.DISPATCH.MARK_DELIVERED, label: "Mark Dispatch Delivered",
+        hint: "A delivery boy needs this and View Dispatches, nothing more." },
     ]
   },
   {
