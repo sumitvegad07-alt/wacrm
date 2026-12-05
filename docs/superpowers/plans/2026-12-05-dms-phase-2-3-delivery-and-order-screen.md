@@ -2147,7 +2147,7 @@ cd C:\Wacrm\wacrm-mobile; git push origin master
 
 `ozzo-dms` pushing to `main` redeploys `dms.ozzo.co.in` on Vercel by itself.
 
-- [ ] **Step 6: Tell the founder what to paste, in order, and what is still off**
+- [x] **Step 6: Tell the founder what to paste, in order, and what is still off**
 
 Two documents, Phase 2 first. Until he pastes them: the CRM and the portal both
 show no delivery badge and no buttons (every screen treats the missing column as
