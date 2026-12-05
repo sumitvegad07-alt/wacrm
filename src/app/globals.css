@@ -672,8 +672,6 @@ html[data-theme="rose"] {
   --color-amber-700: oklch(55.5% 0.163 48.998);
   --color-amber-800: #973c00;
   --color-amber-800: oklch(47.3% 0.137 46.201);
-  --color-amber-900: #7b3306;
-  --color-amber-900: oklch(41.4% 0.112 45.904);
   --color-amber-950: #461901;
   --color-amber-950: oklch(27.9% 0.077 45.635);
   --color-blue-100: #dbeafe;
@@ -772,6 +770,8 @@ html[data-theme="rose"] {
   --color-indigo-400: oklch(67.3% 0.182 276.935);
   --color-indigo-500: #615fff;
   --color-indigo-500: oklch(58.5% 0.233 277.117);
+  --color-indigo-600: #4f39f6;
+  --color-indigo-600: oklch(51.1% 0.262 276.966);
   --color-lime-500: #7ccf00;
   --color-lime-500: oklch(76.8% 0.233 130.85);
   --color-orange-200: #ffd6a7;
@@ -850,6 +850,10 @@ html[data-theme="rose"] {
   --color-teal-400: oklch(77.7% 0.152 181.912);
   --color-teal-500: #00bba7;
   --color-teal-500: oklch(70.4% 0.14 182.503);
+  --color-teal-600: #009689;
+  --color-teal-600: oklch(60% 0.118 184.704);
+  --color-teal-700: #00786f;
+  --color-teal-700: oklch(51.1% 0.096 186.391);
   --color-violet-100: #ede9fe;
   --color-violet-100: oklch(94.3% 0.029 294.588);
   --color-violet-300: #c4b4ff;

@@ -17,6 +17,8 @@ import { PrintSizeMenu } from '@/components/print/print-size-menu';
 import { formatCurrency } from '@/lib/currency';
 import { Timeline } from '@/components/shared/timeline';
 import { formatAddress } from '@/lib/contacts/address';
+import { orderDeliveryState, DELIVERY_BADGE } from '@/lib/orders/delivery';
+import { DeliveryActions } from '@/components/orders/delivery-actions';
 import {
   DetailPageLayout,
   DetailSection,
@@ -91,6 +93,15 @@ interface Dispatch {
   tracking_number: string | null;
   notes: string | null;
   items: DispatchItem[];
+  // Delivery lives on the LOAD (migration 20261205120000). All optional: the
+  // app and the database deploy separately, so until that block is pasted
+  // these arrive undefined and every screen must draw nothing rather than
+  // break. The existing `select('*, dispatch_items(*)')` already returns them,
+  // so nothing about the query changes.
+  delivery_status?: string | null;
+  in_transit_at?: string | null;
+  delivered_at?: string | null;
+  delivery_note?: string | null;
 }
 
 const CLASS_BADGE: Record<string, string> = {
@@ -206,6 +217,10 @@ export default function OrderDetailPage() {
   const custEmail = cust.email || '';
   const custAddress = formatAddress([cust.address, cust.city, cust.state, cust.country]);
   const anyRemaining = items.some((it) => remaining(it) > 0.0001);
+  // Derived on every render from the loads already in state — spec §4.2. Never
+  // stored: a part-dispatched order that was fully delivered can take a second
+  // load, and the badge must fall back from Delivered to Part Delivered.
+  const deliveryState = orderDeliveryState(dispatches);
 
   const TabBtn = ({ value, label }: { value: Tab; label: string }) => (
     <button
@@ -233,6 +248,14 @@ export default function OrderDetailPage() {
             ORDER #{(order.order_number || '').split('-').pop() || order.order_number}
           </Badge>
           <Badge variant="outline" className={`text-caption px-2.5 py-1 ${STATUS_BADGE[order.status] || ''}`}>{order.status}</Badge>
+          {/* Delivery, beside the status and never instead of it. Absent when
+              every load is still here, so an order nobody has sent carries no
+              badge at all rather than a reassuring "Not sent". */}
+          {deliveryState && (
+            <Badge variant="outline" className={`text-caption px-2.5 py-1 ${DELIVERY_BADGE[deliveryState]}`}>
+              {deliveryState}
+            </Badge>
+          )}
           <Badge variant="outline" className={`capitalize text-caption ${CLASS_BADGE[order.classification]}`}>{order.classification}</Badge>
         </>
       }
@@ -415,13 +438,14 @@ export default function OrderDetailPage() {
                   <p className="text-sm text-muted-foreground py-6 text-center">Not dispatched yet.</p>
                 ) : (
                   <LineItemsTable
-                    minWidth="38rem"
+                    minWidth="52rem"
                     head={
                       <tr>
                         <LineItemsHead>Dispatch #</LineItemsHead>
                         <LineItemsHead>Date</LineItemsHead>
                         <LineItemsHead>Items</LineItemsHead>
                         <LineItemsHead>Transport / Tracking</LineItemsHead>
+                        <LineItemsHead>Delivery</LineItemsHead>
                       </tr>
                     }
                   >
@@ -441,6 +465,34 @@ export default function OrderDetailPage() {
                         </LineItemsCell>
                         <LineItemsCell className="whitespace-normal text-caption text-muted-foreground">
                           {d.transport_name || '—'}{d.tracking_number ? <><br />Tracking: {d.tracking_number}</> : null}
+                        </LineItemsCell>
+                        <LineItemsCell className="whitespace-normal">
+                          {/* stopPropagation on a wrapper inside the cell,
+                              because the ROW navigates to the dispatch and
+                              LineItemsCell takes no handler of its own —
+                              without it a click on Mark Delivered would leave
+                              the page mid-write. */}
+                          <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                            {d.delivery_status && d.delivery_status !== 'Not sent' ? (
+                              <Badge
+                                variant="outline"
+                                className={`text-caption ${DELIVERY_BADGE[d.delivery_status as 'In Transit' | 'Delivered'] || ''}`}
+                              >
+                                {d.delivery_status}
+                              </Badge>
+                            ) : (
+                              <span className="text-caption text-muted-foreground">Not sent</span>
+                            )}
+                            {d.delivered_at || d.in_transit_at ? (
+                              <p className="text-caption text-muted-foreground">
+                                {new Date((d.delivered_at || d.in_transit_at) as string).toLocaleString('en-IN')}
+                              </p>
+                            ) : null}
+                            {d.delivery_note ? (
+                              <p className="text-caption text-muted-foreground">{d.delivery_note}</p>
+                            ) : null}
+                            <DeliveryActions dispatchId={d.id} status={d.delivery_status} onDone={fetchOrder} />
+                          </div>
                         </LineItemsCell>
                       </LineItemsRow>
                     ))}

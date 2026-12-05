@@ -14,6 +14,8 @@ import { formatCurrency } from '@/lib/currency';
 import { Badge } from '@/components/ui/badge';
 import { Timeline } from '@/components/shared/timeline';
 import { formatAddress } from '@/lib/contacts/address';
+import { DELIVERY_BADGE } from '@/lib/orders/delivery';
+import { DeliveryActions } from '@/components/orders/delivery-actions';
 import {
   DetailPageLayout,
   DetailSection,
@@ -112,9 +114,22 @@ export default function DispatchDetailPage() {
       // header, competing with the customer name for the role of title. It is
       // the record's identifier, so it reads as a badge beside the name.
       badges={
-        <Badge variant="secondary" className="font-mono font-semibold">
-          DISPATCH #{dispNo.split('-').pop() || dispNo}
-        </Badge>
+        <>
+          <Badge variant="secondary" className="font-mono font-semibold">
+            DISPATCH #{dispNo.split('-').pop() || dispNo}
+          </Badge>
+          {/* The LOAD's own delivery state (migration 20261205120000). Absent
+              while it is still here, so an unshipped load carries no badge
+              rather than a reassuring "Not sent". */}
+          {dispatch.delivery_status && dispatch.delivery_status !== 'Not sent' && (
+            <Badge
+              variant="outline"
+              className={`text-caption px-2.5 py-1 ${DELIVERY_BADGE[dispatch.delivery_status as 'In Transit' | 'Delivered'] || ''}`}
+            >
+              {dispatch.delivery_status}
+            </Badge>
+          )}
+        </>
       }
       meta={
         <>
@@ -146,7 +161,29 @@ export default function DispatchDetailPage() {
           <Meta label="Invoice No" value={dispatch.invoice_no} />
           <Meta label="Invoice Date" value={dispatch.invoice_date ? new Date(dispatch.invoice_date).toLocaleDateString('en-IN') : '—'} />
           <Meta label="Transport" value={dispatch.transport_name} />
+          <Meta
+            label="Delivery"
+            value={
+              dispatch.delivery_status && dispatch.delivery_status !== 'Not sent'
+                ? `${dispatch.delivery_status}${
+                    dispatch.delivered_at || dispatch.in_transit_at
+                      ? ' · ' + new Date(dispatch.delivered_at || dispatch.in_transit_at).toLocaleString('en-IN')
+                      : ''
+                  }`
+                : 'Not sent'
+            }
+          />
+          <Meta label="Delivery Note" value={dispatch.delivery_note} />
         </DetailGrid>
+        {/* Marking is the same component the order's Dispatches tab uses, so
+            the two places cannot disagree about who may mark what. */}
+        <div className="mt-4 border-t border-border pt-4">
+          <DeliveryActions
+            dispatchId={id}
+            status={dispatch.delivery_status}
+            onDone={fetchDispatch}
+          />
+        </div>
       </DetailSection>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
