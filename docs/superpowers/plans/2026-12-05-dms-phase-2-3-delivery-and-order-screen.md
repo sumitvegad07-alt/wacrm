@@ -175,7 +175,7 @@ writes. So an `UPDATE order_dispatches SET delivery_status = …` cannot move
 §4.1) and it is **structural**, not a promise — scenario **R1** measures it
 anyway, because a promise nobody tested is a comment.
 
-- [ ] **Step 1: Write the five questions, then the columns**
+- [x] **Step 1: Write the five questions, then the columns**
 
 Create `supabase/migrations/20261205120000_dispatch_delivery.sql`:
 
@@ -247,7 +247,7 @@ CREATE INDEX IF NOT EXISTS idx_order_dispatches_delivery_open
   WHERE delivery_status <> 'Not sent';
 ```
 
-- [ ] **Step 2: Write the one function that holds every rule**
+- [x] **Step 2: Write the one function that holds every rule**
 
 Append to the same migration:
 
@@ -370,7 +370,7 @@ REVOKE ALL ON FUNCTION public.apply_dispatch_delivery(uuid, text, text, uuid, uu
   FROM public, anon, authenticated;
 ```
 
-- [ ] **Step 3: Write the two gates**
+- [x] **Step 3: Write the two gates**
 
 Append to the same migration:
 
@@ -507,7 +507,7 @@ GRANT EXECUTE ON FUNCTION public.portal_set_dispatch_delivery(uuid, text, text)
 COMMIT;
 ```
 
-- [ ] **Step 4: Write the failing scenarios**
+- [x] **Step 4: Write the failing scenarios**
 
 Create `supabase/tests/91_dms_delivery.sql`. Follow `76_portal_dispatch_write.sql`
 for the fixture conventions and the `qa_refused` helper. **Expected figures are
@@ -539,7 +539,7 @@ rule.
 | **D24** | `authenticated` calling `apply_dispatch_delivery` directly | refused for lack of EXECUTE |
 | **D25** | A note typed at In Transit, then Delivered marked with no note (D10) | the note survives |
 
-- [ ] **Step 5: Run them and watch them fail**
+- [x] **Step 5: Run them and watch them fail**
 
 ```powershell
 bash scripts/run-db-scenarios-only.sh 91_dms_delivery
@@ -548,7 +548,7 @@ bash scripts/run-db-scenarios-only.sh 91_dms_delivery
 Expected: every R/D scenario fails with
 `function public.set_dispatch_delivery(uuid, text, text) does not exist`.
 
-- [ ] **Step 6: Add the file to the runner and re-run everything**
+- [x] **Step 6: Add the file to the runner and re-run everything**
 
 Modify `scripts/run-db-scenarios-only.sh:36` — append `91_dms_delivery` to the
 end of `ALL` (order matters: it depends on `60_dms_foundation` and `76`).
@@ -559,7 +559,7 @@ bash scripts/run-db-scenarios-only.sh
 
 Expected: PASS, 0 failed, and every earlier count unchanged.
 
-- [ ] **Step 7: Mutation-check every delivery rule**
+- [x] **Step 7: Mutation-check every delivery rule**
 
 Create `scripts/mutation-check-dms-delivery.sh` in the shape of
 `scripts/mutation-check-portal-dispatch.sh`. Remove each rule in turn and assert
@@ -585,7 +585,7 @@ bash scripts/mutation-check-dms-delivery.sh
 Expected: nine rules, nine named failures, nothing else failing in any run (clean
 attribution).
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```powershell
 git add supabase/migrations/20261205120000_dispatch_delivery.sql supabase/tests/91_dms_delivery.sql scripts/run-db-scenarios-only.sh scripts/mutation-check-dms-delivery.sh
@@ -618,7 +618,7 @@ already copied this way across the repos, and the three build systems share no
 module resolution. The three identical test files are what stops the drift: a
 change to one copy that is not made to the others fails that repo's own suite.
 
-- [ ] **Step 1: Write the failing test (wacrm-web)**
+- [x] **Step 1: Write the failing test (wacrm-web)**
 
 Create `src/lib/orders/delivery.test.ts`:
 
@@ -675,7 +675,7 @@ describe('orderDeliveryState — the case table from spec section 4.2', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```powershell
 npx vitest run src/lib/orders/delivery.test.ts
@@ -683,7 +683,7 @@ npx vitest run src/lib/orders/delivery.test.ts
 
 Expected: FAIL — `Cannot find module './delivery'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/lib/orders/delivery.ts`:
 
@@ -745,7 +745,7 @@ export const DELIVERY_BADGE: Record<Exclude<DeliveryState, null>, string> = {
 }
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```powershell
 npx vitest run src/lib/orders/delivery.test.ts
@@ -753,7 +753,7 @@ npx vitest run src/lib/orders/delivery.test.ts
 
 Expected: PASS, 8 tests.
 
-- [ ] **Step 5: Copy both files to `ozzo-dms`**
+- [x] **Step 5: Copy both files to `ozzo-dms`**
 
 Copy `src/lib/orders/delivery.ts` to `C:\Wacrm\ozzo-dms\lib\portal\delivery.ts`
 and the test to `C:\Wacrm\ozzo-dms\lib\portal\delivery.test.ts`, changing
@@ -772,7 +772,7 @@ cd C:\Wacrm\ozzo-dms; npx vitest run lib/portal/delivery.test.ts
 
 Expected: PASS, 8 tests.
 
-- [ ] **Step 6: Copy both files to `wacrm-mobile`**
+- [x] **Step 6: Copy both files to `wacrm-mobile`**
 
 Copy to `C:\Wacrm\wacrm-mobile\src\lib\orders\delivery.ts` + `delivery.test.ts`.
 The mobile app has no Tailwind, so `DELIVERY_BADGE` is unused there — leave it in
@@ -786,7 +786,7 @@ cd C:\Wacrm\wacrm-mobile; npx vitest run src/lib/orders/delivery.test.ts
 Expected: PASS, 8 tests. If this repo's runner is not vitest, match the style of
 `src/lib/customers/outstanding-config.test.ts` and use its runner instead.
 
-- [ ] **Step 7: Commit, in each repo**
+- [x] **Step 7: Commit, in each repo**
 
 ```powershell
 cd C:\Wacrm\wacrm-web; git add src/lib/orders/delivery.ts src/lib/orders/delivery.test.ts; git commit -m "The order's delivery state is one derivation, computed on every read"
@@ -817,7 +817,7 @@ cd C:\Wacrm\wacrm-mobile; git add src/lib/orders/delivery.ts src/lib/orders/deli
 - Produces: `<DeliveryActions dispatchId status onDone />` — used unchanged by
   both screens.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `src/components/orders/delivery-actions.test.tsx`. **First** grep an
 existing `src/components/**/*.test.tsx` that mocks `useAuth` and copy that mock's
@@ -846,7 +846,7 @@ describe('DeliveryActions', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```powershell
 npx vitest run src/components/orders/delivery-actions.test.tsx
@@ -854,7 +854,7 @@ npx vitest run src/components/orders/delivery-actions.test.tsx
 
 Expected: FAIL — `Cannot find module './delivery-actions'`.
 
-- [ ] **Step 3: Write the component**
+- [x] **Step 3: Write the component**
 
 Create `src/components/orders/delivery-actions.tsx`. Confirm the import paths for
 `useAuth`, `supabase` and `toast` against `src/app/(dashboard)/dispatches/[id]/page.tsx:40`
@@ -946,7 +946,7 @@ export function DeliveryActions({
 }
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```powershell
 npx vitest run src/components/orders/delivery-actions.test.tsx
@@ -954,7 +954,7 @@ npx vitest run src/components/orders/delivery-actions.test.tsx
 
 Expected: PASS, 2 tests.
 
-- [ ] **Step 5: Put the badge in the order header**
+- [x] **Step 5: Put the badge in the order header**
 
 In `src/app/(dashboard)/orders/[id]/page.tsx`:
 
@@ -982,7 +982,7 @@ In `src/app/(dashboard)/orders/[id]/page.tsx`:
           )}
 ```
 
-- [ ] **Step 6: Put delivery in the Dispatches tab**
+- [x] **Step 6: Put delivery in the Dispatches tab**
 
 In the same file's `tab === 'dispatches'` block (line ~406):
 
@@ -1013,7 +1013,7 @@ In the same file's `tab === 'dispatches'` block (line ~406):
    that is never on screen is the one the money sat in on a phone
    (`dms-portal-app-built`).
 
-- [ ] **Step 7: Put delivery on the dispatch detail page**
+- [x] **Step 7: Put delivery on the dispatch detail page**
 
 In `src/app/(dashboard)/dispatches/[id]/page.tsx`: the badge beside the
 `dispatch_number` badge (line ~115), a `<Meta label="Delivered" …>` reading
@@ -1021,7 +1021,7 @@ In `src/app/(dashboard)/dispatches/[id]/page.tsx`: the badge beside the
 actions row beside Edit/Export. **Use the page's own existing refetch function**
 — read it first; do not add a second one.
 
-- [ ] **Step 8: Run the gates and click it through**
+- [x] **Step 8: Run the gates and click it through**
 
 ```powershell
 npx tsc --noEmit
@@ -1040,7 +1040,7 @@ badge appears only once a load is marked, the Dispatches tab's buttons work, the
 badge becomes `Part Delivered` when a second load is added to a delivered order,
 and the row still navigates when the row — not a button — is clicked.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```powershell
 git add src/components/orders/delivery-actions.tsx src/components/orders/delivery-actions.test.tsx "src/app/(dashboard)/orders/[id]/page.tsx" "src/app/(dashboard)/dispatches/[id]/page.tsx"
@@ -1071,7 +1071,7 @@ name a dispatch key, both inline). R7 is "the two keys exist on web but not
 mobile, or vice versa", so the two strings get a file and a test that spells
 them out, and the screens import them instead of typing them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `src/lib/orders/dispatch-marking-keys.test.ts`:
 
@@ -1098,7 +1098,7 @@ describe('the dispatch marking permission keys', () => {
 })
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```powershell
 cd C:\Wacrm\wacrm-mobile; npx vitest run src/lib/orders/dispatch-marking-keys.test.ts
@@ -1106,7 +1106,7 @@ cd C:\Wacrm\wacrm-mobile; npx vitest run src/lib/orders/dispatch-marking-keys.te
 
 Expected: FAIL — module not found.
 
-- [ ] **Step 3: Write it**
+- [x] **Step 3: Write it**
 
 Create `src/lib/orders/dispatch-marking-keys.ts`:
 
@@ -1124,7 +1124,7 @@ export const MARK_IN_TRANSIT = 'mark_dispatch_in_transit'
 export const MARK_DELIVERED = 'mark_dispatch_delivered'
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```powershell
 npx vitest run src/lib/orders/dispatch-marking-keys.test.ts
@@ -1132,7 +1132,7 @@ npx vitest run src/lib/orders/dispatch-marking-keys.test.ts
 
 Expected: PASS, 2 tests.
 
-- [ ] **Step 5: Add the two buttons to the dispatch screen**
+- [x] **Step 5: Add the two buttons to the dispatch screen**
 
 In `app/dispatch/[id].tsx` the screen already loads `order_dispatches` with
 `select('*', …)` on line 67, so `delivery_status` arrives with no query change.
@@ -1173,7 +1173,7 @@ Also show the state: a badge beside the dispatch number reading
 `dispatch.delivery_status` when it is not `Not sent`, in the screen's own badge
 component.
 
-- [ ] **Step 6: Add the badge to the mobile order screen**
+- [x] **Step 6: Add the badge to the mobile order screen**
 
 In `app/order/[id].tsx`, beside the order status badge, render
 `orderDeliveryState(dispatches)` when it is not null. The screen already loads
@@ -1182,7 +1182,7 @@ array. If it does not carry `delivery_status`, add the column to that existing
 `select()` string rather than issuing a second query, then re-run
 `src/lib/supabase/ambiguous-embeds.test.ts`.
 
-- [ ] **Step 7: Run the gates**
+- [x] **Step 7: Run the gates**
 
 ```powershell
 npx tsc --noEmit
@@ -1197,7 +1197,7 @@ a user holding only `view_dispatch` + `mark_dispatch_delivered`, and confirm:
 Mark Delivered appears, Mark In Transit does not, and the order screen's badge
 follows.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```powershell
 git add src/lib/orders/dispatch-marking-keys.ts src/lib/orders/dispatch-marking-keys.test.ts "app/dispatch/[id].tsx" "app/order/[id].tsx"
@@ -1251,7 +1251,7 @@ four-value whitelist is the only thing standing between a crafted portal call
 and a manual `Dispatched`.** It is the first rule in the function, it has
 scenario **S7**, and it is mutation-checked.
 
-- [ ] **Step 1: Write the migration**
+- [x] **Step 1: Write the migration**
 
 Create `supabase/migrations/20261205130000_portal_order_status.sql`:
 
@@ -1383,7 +1383,7 @@ GRANT EXECUTE ON FUNCTION public.portal_set_order_status(uuid, text)
   TO authenticated, service_role;
 ```
 
-- [ ] **Step 2: Re-emit `portal_order_detail` with the delivery fields**
+- [x] **Step 2: Re-emit `portal_order_detail` with the delivery fields**
 
 Append to the same migration. **Copy the whole body from
 `20261116140000_portal_column_filters_and_who.sql:501-570` and change only what
@@ -1419,7 +1419,7 @@ self-qualifies every name including `public.portal_caller()`.
 COMMIT;
 ```
 
-- [ ] **Step 3: Write the failing scenarios**
+- [x] **Step 3: Write the failing scenarios**
 
 Create `supabase/tests/92_dms_order_status.sql`, following
 `76_portal_dispatch_write.sql`. Expected statuses are captured **as the admin**
@@ -1444,7 +1444,7 @@ with `\gset` before any `SET ROLE`.
 | **S15** | `portal_order_detail` on the caller's own purchase order | `is_own_order = true`; on a customer's order, `false` |
 | **S16** | `70_portal_visibility` T6, re-run after this migration | still PASSES — no employee detail reached the payload |
 
-- [ ] **Step 4: Run them and watch them fail**
+- [x] **Step 4: Run them and watch them fail**
 
 ```powershell
 bash scripts/run-db-scenarios-only.sh 92_dms_order_status
@@ -1453,7 +1453,7 @@ bash scripts/run-db-scenarios-only.sh 92_dms_order_status
 Expected: every S scenario fails with
 `function public.portal_set_order_status(uuid, text) does not exist`.
 
-- [ ] **Step 5: Add to the runner and re-run everything**
+- [x] **Step 5: Add to the runner and re-run everything**
 
 ```powershell
 bash scripts/run-db-scenarios-only.sh
@@ -1462,7 +1462,7 @@ bash scripts/run-db-scenarios-only.sh
 Expected: PASS, 0 failed. **`70_portal_visibility` T6 must still pass** — if it
 does not, a field reached the payload that should not have (step 2).
 
-- [ ] **Step 6: Mutation-check the gates**
+- [x] **Step 6: Mutation-check the gates**
 
 Create `scripts/mutation-check-dms-order-status.sh`:
 
@@ -1482,7 +1482,7 @@ bash scripts/mutation-check-dms-order-status.sh
 
 Expected: seven rules, seven named failures, clean attribution.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```powershell
 git add supabase/migrations/20261205130000_portal_order_status.sql supabase/tests/92_dms_order_status.sql scripts/run-db-scenarios-only.sh scripts/mutation-check-dms-order-status.sh
@@ -1531,7 +1531,7 @@ git commit -m "A distributor may approve a sales order, and nothing else about a
 it is reached by dispatching, not by choosing it. On the distributor's **own**
 purchase order (`is_own_order`), **no status buttons at all**.
 
-- [ ] **Step 1: Copy the two design-system files, verbatim**
+- [x] **Step 1: Copy the two design-system files, verbatim**
 
 From `C:\Wacrm\wacrm-web\src\components\shared\detail-page-layout.tsx` take
 **only** `DETAIL_GRID_COLS`, `DetailGridProps`, `DetailGrid`, `DetailItemProps`,
@@ -1544,7 +1544,7 @@ Both import `cn` from `@/lib/utils`, which the portal already has (it was copied
 in `8287fb1`). Re-copy these files when the CRM changes them; never edit them
 here.
 
-- [ ] **Step 2: Pin the copies in the parity test**
+- [x] **Step 2: Pin the copies in the parity test**
 
 Add to `app/design-system-parity.test.ts` an assertion that
 `components/shared/detail-grid.tsx` and `components/shared/line-items-table.tsx`
@@ -1556,7 +1556,7 @@ assertion**: change one class, watch the test fail by name, change it back.
 cd C:\Wacrm\ozzo-dms; npx vitest run app/design-system-parity.test.ts
 ```
 
-- [ ] **Step 3: Write the failing message-mapper test**
+- [x] **Step 3: Write the failing message-mapper test**
 
 Create `lib/portal/order-status-message.test.ts`, in the exact shape of the
 existing `lib/portal/payment-message.test.ts`:
@@ -1593,7 +1593,7 @@ describe("orderStatusMessage", () => {
 });
 ```
 
-- [ ] **Step 4: Run it, watch it fail, then write the mapper**
+- [x] **Step 4: Run it, watch it fail, then write the mapper**
 
 ```powershell
 npx vitest run lib/portal/order-status-message.test.ts
@@ -1606,7 +1606,7 @@ or `check_violation` message straight through, map `PGRST202` to "This is not
 switched on yet — your company has to run one update.", and fall back to "Could
 not change the order. Please try once more." Re-run: PASS, 4 tests.
 
-- [ ] **Step 5: Extend the types and the api**
+- [x] **Step 5: Extend the types and the api**
 
 In `lib/portal/types.ts`:
 
@@ -1644,7 +1644,7 @@ export async function portalSetOrderStatus(
 }
 ```
 
-- [ ] **Step 6: Write the server action**
+- [x] **Step 6: Write the server action**
 
 Create `app/(portal)/orders/[id]/actions.ts`, in the shape of
 `app/(portal)/payments/actions.ts`:
@@ -1686,7 +1686,7 @@ export async function setOrderStatusAction(
 }
 ```
 
-- [ ] **Step 7: Write the status buttons**
+- [x] **Step 7: Write the status buttons**
 
 Create `app/(portal)/orders/[id]/order-actions.tsx`:
 
@@ -1814,7 +1814,7 @@ Check `Button`'s real `variant` names in `components/ui/button.tsx` before
 writing this and use those; `primary` / `destructive` above are a guess at the
 portal's vocabulary and a wrong one is a silently unstyled button.
 
-- [ ] **Step 8: Write the tab bar**
+- [x] **Step 8: Write the tab bar**
 
 Create `app/(portal)/orders/[id]/order-tabs.tsx` — a client component holding
 the `useState<Tab>` and rendering the CRM's `TabBtn` markup **verbatim** from
@@ -1824,7 +1824,7 @@ label. It takes the three panels as props (`details`, `dispatches`, `summary`:
 `React.ReactNode`) so the page stays a server component and the data is still
 fetched once.
 
-- [ ] **Step 9: Rebuild the page around the tabs**
+- [x] **Step 9: Rebuild the page around the tabs**
 
 Modify `app/(portal)/orders/[id]/page.tsx`:
 
@@ -1873,7 +1873,7 @@ portal's `StatusCell` owns the status vocabulary here.
    Customer, Date, Status, then the product table, mirroring the CRM's Summary
    tab.
 
-- [ ] **Step 10: Pin the new calls in the screens test**
+- [x] **Step 10: Pin the new calls in the screens test**
 
 In `app/portal-screens.test.ts` add `portal_set_order_status` and
 `portal_set_dispatch_delivery` to the allowed `portal_*` list, and add an
@@ -1882,7 +1882,7 @@ assertion that `order-actions.tsx` names `rights.approve_orders` and
 `rights.approve_orders` condition from `order-actions.tsx` and watch the test
 fail by name (Phase 1's `32153f5` did exactly this for the sidebar).
 
-- [ ] **Step 11: Run the gates**
+- [x] **Step 11: Run the gates**
 
 ```powershell
 cd C:\Wacrm\ozzo-dms; npx tsc --noEmit
@@ -1900,7 +1900,7 @@ Expected: typecheck clean, every test passing (136 + the new ones), build clean.
 `lib/supabase/no-privileged-key.test.ts` and `app/portal-screens.test.ts` must
 both still be green.
 
-- [ ] **Step 12: Commit**
+- [x] **Step 12: Commit**
 
 ```powershell
 git add components/shared/detail-grid.tsx components/shared/line-items-table.tsx lib/portal/types.ts lib/portal/api.ts lib/portal/order-status-message.ts lib/portal/order-status-message.test.ts "app/(portal)/orders/[id]" app/portal-screens.test.ts app/design-system-parity.test.ts
@@ -1929,7 +1929,7 @@ git commit -m "The order opens in the admin app's shape, and a distributor can a
   `setDispatchDeliveryAction(...)`, `<DeliveryActions>` (the portal's own, not
   the CRM's).
 
-- [ ] **Step 1: Write the failing message-mapper test**
+- [x] **Step 1: Write the failing message-mapper test**
 
 Create `lib/portal/delivery-message.test.ts` in the shape of
 `lib/portal/dispatch-message.test.ts`, covering: the rights refusal ("your
@@ -1943,7 +1943,7 @@ npx vitest run lib/portal/delivery-message.test.ts
 Expected: FAIL — module not found. Write `lib/portal/delivery-message.ts`
 modelled on `dispatch-message.ts`, re-run: PASS.
 
-- [ ] **Step 2: Add the api call and the action**
+- [x] **Step 2: Add the api call and the action**
 
 In `lib/portal/api.ts`:
 
@@ -1969,7 +1969,7 @@ In `app/(portal)/orders/[id]/actions.ts` add `setDispatchDeliveryAction(dispatch
 returning the same `{ok}` shape, mapping errors through `deliveryMessage`, and
 revalidating `/orders/${orderId}`, `/dispatches` and `/pending-dispatch`.
 
-- [ ] **Step 3: Write the portal's delivery buttons**
+- [x] **Step 3: Write the portal's delivery buttons**
 
 Create `app/(portal)/orders/[id]/delivery-actions.tsx`: a client component in
 the shape of `payment-actions.tsx` — an optional note `Input`, then
@@ -1984,13 +1984,13 @@ D7): pass `isOwnOrder` and return `null`. Say so in the component's comment,
 with the reason — marking the company's own inbound load Delivered would be
 signing for a delivery the company has not confirmed.
 
-- [ ] **Step 4: Wire it into the Dispatches panel**
+- [x] **Step 4: Wire it into the Dispatches panel**
 
 In the Dispatches panel built in Task 6 step 9.5, render the badge from
 `d.delivery_status`, the `delivery_note` under it, the `delivered_at` /
 `in_transit_at` date, and `<DeliveryActions …>`.
 
-- [ ] **Step 5: Fix the reported bug — the misleading button**
+- [x] **Step 5: Fix the reported bug — the misleading button**
 
 `app/(portal)/dispatches/page.tsx:158`: the button labelled **New dispatch**
 links to `/pending-dispatch`, which is the founder's complaint #1. Dispatch now
@@ -2003,12 +2003,12 @@ Add an assertion to `app/portal-screens.test.ts` that the string
 `"New dispatch"` appears nowhere in `app/(portal)/dispatches/page.tsx`, so it
 cannot come back.
 
-- [ ] **Step 6: Delivery on the dispatch detail page**
+- [x] **Step 6: Delivery on the dispatch detail page**
 
 `app/(portal)/dispatches/[id]/page.tsx`: the badge, the timestamps, and
 `<DeliveryActions>` — the same component, so the two places cannot disagree.
 
-- [ ] **Step 7: Run the gates and walk it signed in**
+- [x] **Step 7: Run the gates and walk it signed in**
 
 ```powershell
 npx tsc --noEmit
@@ -2032,7 +2032,7 @@ buttons; mark it In Transit then Delivered — the header badge follows
 status buttons and no delivery buttons at all.** Then re-check every figure a
 second time from the base tables, as `dms-portal-app-built` did.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```powershell
 git add lib/portal/delivery-message.ts lib/portal/delivery-message.test.ts lib/portal/api.ts "app/(portal)/orders/[id]" "app/(portal)/dispatches" app/portal-screens.test.ts
@@ -2060,14 +2060,14 @@ git commit -m "A distributor marks a load on the road and at the shop, and the d
 Supabase SQL editor, in plain English at the top: what it switches on, what
 happens to every other tenant (nothing), and that it is safe to run twice.
 
-- [ ] **Step 1: Write both paste documents**
+- [x] **Step 1: Write both paste documents**
 
 Each one: a short "what this does" in simple English, then **one fenced SQL
 block that is the migration file's content, byte for byte**. Order matters —
 Phase 2's document must be pasted **first**, because `portal_order_detail` in
 Phase 3's document reads the columns Phase 2 adds.
 
-- [ ] **Step 2: Prove each is byte-identical to its migration**
+- [x] **Step 2: Prove each is byte-identical to its migration**
 
 ```powershell
 cd C:\Wacrm\wacrm-web; node scripts/verify-paste-doc.mjs docs/RUN-THIS-SQL-dms-phase-2-delivery.md supabase/migrations/20261205120000_dispatch_delivery.sql
@@ -2106,7 +2106,7 @@ cd C:\Wacrm\ozzo-dms; npx tsc --noEmit; npx vitest run; npx next build
 cd C:\Wacrm\wacrm-mobile; npx tsc --noEmit; npx vitest run
 ```
 
-- [ ] **Step 4: Write the record**
+- [x] **Step 4: Write the record**
 
 Create `docs/superpowers/plans/2026-12-05-dms-phase-2-3-RECORD.md` in the shape
 of `2026-11-30-dms-phase-1-rights-RECORD.md`: the final counts, **every
