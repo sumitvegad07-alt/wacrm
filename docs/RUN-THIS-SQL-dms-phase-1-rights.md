@@ -74,10 +74,13 @@ Do these checks **once both apps are live**. The tick boxes are part of the new
 admin app, so before it is deployed there is nothing to see, and that does not
 mean the SQL failed.
 
-**Pasting any of the three blocks a second time is safe.** One exception: if you
-created a distributor login after pasting but before deploying, that login
-holds no rights yet, and pasting *this* block again would give it all eight.
-Tick its boxes by hand instead of re-pasting.
+**Pasting any of the three blocks a second time breaks nothing**, with two
+exceptions. First: if you created a distributor login after pasting but before
+deploying, that login holds no rights yet, and pasting *this* block again would
+give it all eight. Tick its boxes by hand instead of re-pasting. Second: pasting
+the third block again ticks Mark Dispatch In Transit and Mark Dispatch Delivered
+again on every role that can create dispatches, undoing any change you made to
+those two by hand (see `RUN-THIS-SQL-dms-phase-1-dispatch-permissions.md`).
 
 1. Open a distributor who has access. Eight boxes should show, all ticked.
 2. Open a customer who has no access. No boxes should show.

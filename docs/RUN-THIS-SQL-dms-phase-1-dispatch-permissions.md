@@ -36,8 +36,10 @@ Do these checks **once both apps are live**. The two new entries are on the new
 admin app's Roles screen; before it is deployed they are not listed, and that
 does not mean the SQL failed.
 
-Pasting this block again is safe: roles that already have the two keys are left
-exactly as they are.
+Pasting this block again breaks nothing and adds no duplicates, **but it ticks
+both keys again on every role that can create dispatches.** If you have since
+unticked Mark Dispatch In Transit or Mark Dispatch Delivered on a role by hand,
+a re-paste switches it back on. Do not re-paste after customising roles.
 
 1. Open **Team → Roles → Dispatch**. The two new entries are listed.
 2. Open a role that creates dispatches. Both are ticked.

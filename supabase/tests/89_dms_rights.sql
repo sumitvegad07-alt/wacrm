@@ -140,7 +140,7 @@ SELECT qa('X3i the rights really did not move',
 DELETE FROM public.contacts WHERE phone IN ('6489990001', '6489990002');
 UPDATE public.contacts SET address = NULL WHERE id = :DIST_A1 AND address = 'X3g new address';
 
-SET LOCAL ROLE service_role;
+SET ROLE service_role;
 UPDATE public.contacts SET dms_rights = dms_rights || '{"view_reports": false}'::jsonb WHERE id = :DIST_A1;
 RESET ROLE;
 SELECT qa('X3j the service role (the portal-access route) may change them',
