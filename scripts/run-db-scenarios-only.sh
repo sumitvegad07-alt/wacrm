@@ -33,7 +33,7 @@ if ! "${PSQL[@]}" -tAc "SELECT 1" >/dev/null 2>&1; then
   exit 2
 fi
 
-ALL="00_fixture 10_buying_status 20_mapping_codes_territory 30_territory_coverage_rls 40_area_channel_mapping 50_rights_and_many_holders 60_dms_foundation 70_dashboard_viewer_scope 70_portal_visibility 75_portal_list_filters 71_portal_customer_create 72_portal_place_order 74_portal_payments_write 76_portal_dispatch_write 77_portal_reports 89_dms_rights"
+ALL="00_fixture 10_buying_status 20_mapping_codes_territory 30_territory_coverage_rls 40_area_channel_mapping 50_rights_and_many_holders 60_dms_foundation 70_dashboard_viewer_scope 70_portal_visibility 75_portal_list_filters 71_portal_customer_create 72_portal_place_order 74_portal_payments_write 76_portal_dispatch_write 77_portal_reports 89_dms_rights 91_dms_delivery 92_dms_order_status"
 
 FILES="${*:-$ALL}"
 
