@@ -334,9 +334,24 @@ SELECT qa('D16d — note which calendar D16c actually measured',
 
 UPDATE public.accounts SET settings = :orig_settings::jsonb WHERE id = :ACCT_A;
 
-SELECT qa('D16e the account''s timezone was put back',
-  public.account_timezone(:ACCT_A::uuid) = :'tz_a',
-  'every later file reads dates through this setting');
+-- AND THE LOAD'S DATE GOES BACK TOO, which is a bug this file shipped with and
+-- which only the clock exposed. D16c dated DL_NOTE in Kiribati time (UTC+14)
+-- and left it there. From 15:30 IST onward Kiribati is already on the next
+-- day, so DL_NOTE was dated TOMORROW in the account's own calendar once the
+-- timezone above was restored — and D22b, five scenarios later, was then
+-- correctly refused by RULE 3 for a reason that had nothing to do with what it
+-- was testing. The suite passed every morning and failed every afternoon.
+--
+-- A scenario that borrows another scenario's row has to hand it back in the
+-- state it found it, exactly as this file does for orders.status.
+UPDATE public.order_dispatches SET dispatched_at = :'today_a'::date
+ WHERE id = :DL_NOTE;
+
+SELECT qa('D16e the account''s timezone AND the load''s date were both put back',
+  public.account_timezone(:ACCT_A::uuid) = :'tz_a'
+  AND (SELECT dispatched_at FROM public.order_dispatches WHERE id = :DL_NOTE)
+      = :'today_a'::date,
+  'every later file reads dates through this setting, and D22 reads this load');
 
 -- ============================================================
 -- D10 — a note is set, never cleared
@@ -455,9 +470,19 @@ SELECT qa('W0 DIST_A1 holds mark_in_transit and mark_delivered before the portal
   AND (SELECT dms_rights ->> 'mark_delivered' FROM public.contacts WHERE id = :DIST_A1) = 'true',
   '89_dms_rights leaves DIST_A1 with the backfilled eight; W1-W6 measure something only if so');
 
+-- The date is set here as well as the status, and SAID OUT LOUD below: D16c
+-- borrows this very load to prove the account-day rule, and a scenario that
+-- inherits a date from one five scenarios earlier is a scenario that fails on
+-- a clock rather than on a defect.
 UPDATE public.order_dispatches
-   SET delivery_status = 'Not sent', in_transit_at = NULL, delivered_at = NULL
+   SET delivery_status = 'Not sent', in_transit_at = NULL, delivered_at = NULL,
+       dispatched_at = :'today_a'::date
  WHERE id IN (:DL_NOTE, :DL_P1);
+
+SELECT qa('W0b both loads D22-D25 use are dated the ACCOUNT''s today',
+  (SELECT bool_and(dispatched_at = :'today_a'::date) FROM public.order_dispatches
+    WHERE id IN (:DL_NOTE, :DL_P1)),
+  'dated later than today, D22b is refused by RULE 3 and proves nothing about the portal gate');
 
 SELECT set_config('test.uid', :PORTAL_U_A1, false);
 SET ROLE authenticated;
@@ -525,6 +550,42 @@ SELECT qa('D20c the two portal rights are independent',
 
 UPDATE public.contacts SET dms_rights = dms_rights || '{"mark_delivered": true}'::jsonb
  WHERE id = :DIST_A1;
+
+-- ── D26-D28: what the load's OWN screen is given ─────────────
+-- portal_dispatch_detail is re-emitted by this migration with the four
+-- delivery keys. The row is set here as the ADMIN rather than through the
+-- gates, because what is under test is the PAYLOAD, not the write — and a
+-- scenario that depends on which of D11-D25 ran last would fail for the wrong
+-- reason the first time one of them is reordered.
+RESET ROLE;
+SELECT set_config('test.uid', :ADMIN_A, false);
+
+UPDATE public.order_dispatches
+   SET delivery_status = 'Delivered',
+       in_transit_at   = now() - interval '2 hours',
+       delivered_at    = now() - interval '1 hour',
+       delivery_note   = 'Left with the shop boy'
+ WHERE id = :DL_NOTE;
+
+SELECT set_config('test.uid', :PORTAL_U_A1, false);
+SET ROLE authenticated;
+
+SELECT qa('D26 the load screen is given all four delivery keys',
+  (public.portal_dispatch_detail(:DL_NOTE) ->> 'delivery_status') = 'Delivered'
+  AND (public.portal_dispatch_detail(:DL_NOTE) ->> 'delivered_at') IS NOT NULL
+  AND (public.portal_dispatch_detail(:DL_NOTE) ->> 'in_transit_at') IS NOT NULL
+  AND (public.portal_dispatch_detail(:DL_NOTE) ->> 'delivery_note') = 'Left with the shop boy',
+  'the load''s own page reads this function, not order_dispatches - a portal login cannot SELECT that table');
+
+SELECT qa('D27 and it still names nobody, delivery or not',
+  public.portal_dispatch_detail(:DL_NOTE)::text NOT LIKE '%@%'
+  AND public.portal_dispatch_detail(:DL_NOTE)::text NOT LIKE '%marked_by%'
+  AND public.portal_dispatch_detail(:DL_NOTE)::text NOT LIKE '%driver%',
+  'decision D8: delivery_marked_by is recorded in the table and never shown to an outsider');
+
+SELECT qa('D28 and the caller''s OWN inbound load is still not shown at all',
+  public.portal_dispatch_detail(:DL_P1) IS NULL,
+  'the re-emission must not have dropped the `o.contact_id is distinct from portal_caller()` line - which is why this file asserts it after the re-emission and not only before');
 
 -- ── Put everything back ──────────────────────────────────────
 RESET ROLE;

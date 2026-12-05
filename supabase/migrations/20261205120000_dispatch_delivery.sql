@@ -359,4 +359,69 @@ REVOKE ALL ON FUNCTION public.portal_set_dispatch_delivery(uuid, text, text) FRO
 GRANT EXECUTE ON FUNCTION public.portal_set_dispatch_delivery(uuid, text, text)
   TO authenticated, service_role;
 
+-- ── The load's own screen learns where it is ─────────────────
+-- Re-emitted whole rather than patched: it is one `jsonb_build_object` and
+-- there is nothing to patch into. Everything else is byte-identical to
+-- 20261116150000:274-317. The signature is unchanged, so CREATE OR REPLACE
+-- needs no DROP and there is no window in which a running portal calls a
+-- signature that no longer exists.
+--
+-- FOUR additions and nothing else: delivery_status, in_transit_at,
+-- delivered_at, delivery_note. No delivered-by name (decision D8) and no
+-- is_own_order flag - this function's own WHERE already refuses the caller's
+-- OWN inbound load from the company (`o.contact_id is distinct from
+-- portal_caller()`), so every load it will show is one of their customers'.
+-- That is why the load screen needs no ownership flag while the ORDER screen
+-- does: the order screen SHOWS their own purchase orders.
+CREATE OR REPLACE FUNCTION public.portal_dispatch_detail(p_dispatch_id uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $fn$
+  select jsonb_build_object(
+           'id',                  d.id,
+           'dispatch_number',     d.dispatch_number,
+           'dispatched_at',       d.dispatched_at,
+           'order_id',            d.order_id,
+           'order_number',        o.order_number,
+           'customer_id',         o.contact_id,
+           'customer_name',       coalesce(c.company, c.name),
+           'invoice_no',          d.invoice_no,
+           'invoice_date',        d.invoice_date,
+           'transport_name',      d.transport_name,
+           'transport_contact_no', d.transport_contact_no,
+           'lr_no',               d.lr_no,
+           'lr_date',             d.lr_date,
+           'tracking_number',     d.tracking_number,
+           'notes',               d.notes,
+           'delivery_status',     d.delivery_status,
+           'in_transit_at',       d.in_transit_at,
+           'delivered_at',        d.delivered_at,
+           'delivery_note',       d.delivery_note,
+           'lines', (
+             select coalesce(jsonb_agg(jsonb_build_object(
+                      'product_name', di.product_name,
+                      'unit',         di.unit,
+                      'quantity',     di.quantity,
+                      'price',        oi.price,
+                      'ordered',      oi.quantity,
+                      'value',        di.quantity * coalesce(oi.price, 0))
+                    order by oi.position nulls last, di.product_name), '[]'::jsonb)
+               from public.dispatch_items di
+               left join public.order_items oi on oi.id = di.order_item_id
+              where di.dispatch_id = d.id)
+         )
+    from public.order_dispatches d
+    join public.orders o on o.id = d.order_id
+    left join public.contacts c on c.id = o.contact_id
+   where d.id = p_dispatch_id
+     and o.contact_id = any(public.portal_visible_contact_ids())
+     and o.contact_id is distinct from (select contact_id from public.portal_caller());
+$fn$;
+
+ALTER FUNCTION public.portal_dispatch_detail(uuid) OWNER TO postgres;
+GRANT EXECUTE ON FUNCTION public.portal_dispatch_detail(uuid) TO authenticated, service_role;
+
 COMMIT;
