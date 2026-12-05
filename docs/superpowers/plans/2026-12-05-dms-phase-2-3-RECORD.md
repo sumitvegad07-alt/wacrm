@@ -27,6 +27,7 @@ is scratch and gets deleted.
 | Gate | Result |
 |---|---|
 | Database scenarios, fast runner, whole list in order | **626 / 0** |
+| Database scenarios, FROM-SCRATCH full rebuild | **861 / 0** (Phase 1's baseline was 754) |
 | New scenarios in this plan | 58 in `91_dms_delivery.sql`, 41 in `92_dms_order_status.sql` |
 | Delivery mutation check | 8 rules, 8 named failures |
 | Order-status mutation check | 6 rules, 6 named failures, 1 rule documented as deliberately not mutated |
@@ -220,6 +221,24 @@ Named explicitly, so none of it is mistaken for built:
 - **`npm run lint` in `ozzo-dms`** fails for want of an `eslint.config.js` in
   that repo. Pre-existing, not touched, and not one of that repo's gates
   (typecheck, vitest and `next build` are).
+
+---
+
+## Pushed
+
+All three repositories, directly to their default branch, 2026-12-05:
+
+| Repository | Branch | Range |
+|---|---|---|
+| `wacrm` | `main` | `0194ea3..294d8c0` |
+| `ozzo-dms` | `main` | `3fea490..5866db0` |
+| `wacrm-mobile` | **`master`** | `24d4e71..0b769bf` |
+
+`wacrm-mobile`'s default branch is `master`, not `main`. The plan said `main`
+and the push was refused outright with *"src refspec main does not match any"* —
+noted here because the next plan will say `main` again otherwise.
+
+`ozzo-dms` pushing to `main` redeploys dms.ozzo.co.in on Vercel by itself.
 
 ---
 

@@ -2083,7 +2083,7 @@ Expected: `IDENTICAL`. Repeat for the Phase 3 pair. A paste document that has
 drifted from its migration is how a database ends up in a state no repo
 describes.
 
-- [ ] **Step 3: Run every gate, in every repo**
+- [x] **Step 3: Run every gate, in every repo**
 
 ```powershell
 cd C:\Wacrm\wacrm-web; npx tsc --noEmit; npx vitest run; npm run lint:ui
@@ -2126,7 +2126,7 @@ Name explicitly in "what is not done":
 - **Export carries the page, not the whole filtered set** — pre-existing.
 - **Dispatch print sheet** — orders and payments print; dispatches do not.
 
-- [ ] **Step 5: Push all three repos to main**
+- [x] **Step 5: Push all three repos to main**
 
 Directly to `main`, no branch and no PR — the founder's standing instruction.
 
@@ -2139,8 +2139,11 @@ cd C:\Wacrm\ozzo-dms; git push origin main
 ```
 
 ```powershell
-cd C:\Wacrm\wacrm-mobile; git push origin main
+cd C:\Wacrm\wacrm-mobile; git push origin master
 ```
+
+> `wacrm-mobile`'s default branch is **`master`**, not `main` — this plan said
+> `main` and the push was refused with "src refspec main does not match any".
 
 `ozzo-dms` pushing to `main` redeploys `dms.ozzo.co.in` on Vercel by itself.
 
