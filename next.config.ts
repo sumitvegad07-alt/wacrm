@@ -73,25 +73,36 @@ const nextConfig: NextConfig = {
    *   came back 404, the page rendered unstyled. Private/incognito
    *   did nothing because the cache is server-side.
    *
+   * 2026-12-10: the "everything else" rule used to be
+   *   `public, max-age=0, s-maxage=300, stale-while-revalidate=86400`,
+   *   with a note claiming Next.js and Supabase auth would still mark
+   *   per-user responses `private`. They do not — a Cache-Control set
+   *   here WINS over the one Next.js emits for a dynamic route, so
+   *   every signed-in HTML page was marked publicly cacheable. The
+   *   Vercel edge cache keys on the URL and ignores cookies, so one
+   *   user's rendered page was handed to the next person who asked for
+   *   the same path: /login was observed serving an entry 4.9 days old
+   *   (X-Vercel-Cache: HIT, Age: 426117). Two consequences, both real:
+   *     * leak — a tenant's dashboard, or the superadmin panel, could
+   *       be served to someone else who hit the same URL;
+   *     * phantom 404s — /admin 404s for a signed-in non-superadmin by
+   *       design, and that 404 was then cached and replayed to the
+   *       founder, whose own session was perfectly valid.
+   *
    * Strategy:
    *   - /_next/static/* — leave to Next. Turbopack dev chunks can go
    *     stale if we force immutable caching here; Next already emits
-   *     the correct production headers for hashed assets.
+   *     the correct production headers for hashed assets (immutable,
+   *     hashed filenames: they are what makes a deploy self-heal, not
+   *     a short s-maxage on the HTML).
    *   - /api/*          — no-store. API responses are per-user and
    *     must never be shared across requests at the edge.
-   *   - Everything else — public, brief s-maxage + generous
-   *     stale-while-revalidate. The edge serves instantly from cache
-   *     for the first 5 min, then returns cached content while
-   *     refreshing in the background for up to 24 h. A deploy's
-   *     chunk-hash drift self-heals within ~5 min with no user-
-   *     visible latency.
-   *
-   *   Note: dynamic dashboard routes (/inbox, /contacts, /pipelines,
-   *   /broadcasts, etc.) are server-rendered per request — Next.js
-   *   and Supabase auth already prevent them from being served
-   *   from a shared cache. The s-maxage here is a ceiling; Next.js
-   *   and auth middleware still set `private` / `no-store` for
-   *   per-user responses.
+   *   - Everything else (HTML) — `private, no-store`. Every page on
+   *     app.ozzo.co.in is either per-user or behind auth, so none of
+   *     it may sit in a shared cache. This also kills the stale-HTML
+   *     problem the old rule was written for: HTML is never reused
+   *     across deploys at all, so it can never reference a chunk hash
+   *     that no longer exists.
    *
    * Security headers are appended via a separate catch-all rule
    * below — Next.js merges headers from every matching rule, so
@@ -105,12 +116,15 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
       {
+        // HTML is per-user. `private` keeps it out of every shared
+        // cache (Vercel's edge included); `no-store` keeps it out of
+        // the browser's disk cache too, so a back-button press after
+        // sign-out cannot redraw someone's data.
         source: "/:path((?!_next/static|_next/image|api).*)",
         headers: [
           {
             key: "Cache-Control",
-            value:
-              "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+            value: "private, no-store, max-age=0, must-revalidate",
           },
         ],
       },
