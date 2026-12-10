@@ -1,15 +1,15 @@
 {
-  "recorded": "2026-11-04",
+  "recorded": "2026-12-10",
   "counts": {
     "uninstrumentedRouter": 0,
     "uninstrumentedLink": 0,
     "routerPushOnClick": 29,
     "rawButton": 215,
-    "rawPaletteRed": 192,
-    "rawPaletteBgRed": 123,
-    "arbitraryFontSize": 301,
+    "rawPaletteRed": 188,
+    "rawPaletteBgRed": 117,
+    "arbitraryFontSize": 299,
     "hardcodedControlHeight": 460,
-    "inlineGridCols": 347,
+    "inlineGridCols": 345,
     "adHocCardSurface": 18,
     "rawTableFiles": 15,
     "adHocSpinnerFiles": 132

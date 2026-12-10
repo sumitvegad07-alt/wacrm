@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, Lock } from "lucide-react";
+import { DetailGrid } from "@/components/shared/detail-page-layout";
 import {
   CUSTOMER_UNIQUE_KEYS,
   LEAD_UNIQUE_KEYS,
@@ -103,7 +104,10 @@ export function DuplicatePreventionSettings({
   onChange,
 }: DuplicatePreventionSettingsProps) {
   // Customers are a base module on every plan, so there is always one column.
-  const columns = 1 + (showLeads ? 1 : 0) + (showProducts ? 1 : 0);
+  // Typed as the union DetailGrid accepts, so a plan combination that does not
+  // exist cannot be asked for.
+  const columns: 1 | 2 | 3 =
+    showLeads && showProducts ? 3 : showLeads || showProducts ? 2 : 1;
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 p-4 space-y-5">
       <div className="flex items-start gap-2">
@@ -117,12 +121,7 @@ export function DuplicatePreventionSettings({
         </div>
       </div>
 
-      <div
-        className={
-          "grid gap-5 " +
-          (columns === 3 ? "sm:grid-cols-3" : columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")
-        }
-      >
+      <DetailGrid cols={columns}>
         {/* Customers */}
         <div>
           <p className="text-sm font-medium text-foreground mb-1.5">Customer</p>
@@ -187,7 +186,7 @@ export function DuplicatePreventionSettings({
           </p>
         </div>
         )}
-      </div>
+      </DetailGrid>
     </div>
   );
 }
