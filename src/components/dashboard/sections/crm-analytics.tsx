@@ -16,6 +16,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { gatePasses } from "@/lib/plans/surface-gates";
 import { formatCurrency } from "@/lib/currency";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { SkeletonCard } from "@/components/dashboard/skeleton";
@@ -28,8 +29,18 @@ import { chartTooltipProps } from "@/components/charts/chart-tooltip";
 const PALETTE = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4", "#ec4899", "#ef4444", "#64748b", "#14b8a6", "#f97316"];
 
 export function CrmAnalytics() {
-  const { defaultCurrency, isModuleEnabled } = useAuth();
+  const { defaultCurrency, isModuleEnabled, hasCRM, hasWFA, hasSFA, hasFSM, hasDMS } = useAuth();
   const expenseOn = isModuleEnabled("expense");
+  /**
+   * A lead visit is a visit (WFA) paid to a lead (CRM) — lib/plans/surface-gates.ts
+   * gates it `allLines: ["wfa", "crm"]`, and the sidebar and the DSR already honour
+   * that. Without it a CRM-only tenant stares at two tiles stuck on 0 that no amount
+   * of selling will ever move.
+   */
+  const visitsOn = gatePasses(
+    { allLines: ["wfa", "crm"] },
+    { owns: { crm: hasCRM, wfa: hasWFA, sfa: hasSFA, fsm: hasFSM, dms: hasDMS }, isModuleEnabled },
+  );
   const [freq, setFreq] = useState<Frequency>("monthly");
   const [data, setData] = useState<CrmAnalytics | null>(null);
   const [failed, setFailed] = useState(false);
@@ -80,12 +91,16 @@ export function CrmAnalytics() {
             <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{periodLabel}</p>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {loading || !data ? (
-                Array.from({ length: expenseOn ? 10 : 8 }).map((_, i) => <SkeletonCard key={i} />)
+                Array.from({ length: (expenseOn ? 10 : 8) - (visitsOn ? 0 : 2) }).map((_, i) => <SkeletonCard key={i} />)
               ) : (
                 <>
-                  <MetricCard title="Lead Visits" value={data.kpis.leadVisits.toLocaleString()} icon={MapPin} />
+                  {visitsOn && (
+                    <MetricCard title="Lead Visits" value={data.kpis.leadVisits.toLocaleString()} icon={MapPin} />
+                  )}
                   <MetricCard title="New Leads Generated" value={data.kpis.newLeads.toLocaleString()} icon={UserPlus} />
-                  <MetricCard title="Unique Lead Visits" value={data.kpis.uniqueLeadVisits.toLocaleString()} icon={Footprints} />
+                  {visitsOn && (
+                    <MetricCard title="Unique Lead Visits" value={data.kpis.uniqueLeadVisits.toLocaleString()} icon={Footprints} />
+                  )}
                   <MetricCard title="Converted from Lead" value={data.kpis.convertedFromLead.toLocaleString()} icon={UserCheck} />
                   <MetricCard title="New Deals Generated" value={data.kpis.newDeals.toLocaleString()} icon={GitBranch} />
                   <MetricCard title="Sales Quotations" value={data.kpis.quotations.toLocaleString()} icon={FileText} />
