@@ -209,6 +209,75 @@ export const CUSTOM_FIELD_GATES: Readonly<Record<string, SurfaceGate>> = {
   // `user`, `contact` and `task` are base modules on every plan.
 };
 
+// ── Rights sections (Team → Roles) ────────────────────────────────────────────
+//
+// The role editor's rights matrix, section by section. It used to carry its own
+// `GROUP_LINE` + `GROUP_MODULE` maps inside the page, and they drifted: Expenses
+// was marked SFA while every other surface (route guard, sidebar, custom fields,
+// mobile entitlements, provisioning) calls it WFA, so a WFA tenant with the
+// Expense module ON could use Expenses everywhere EXCEPT grant anyone the right
+// to — reported by tenant 001317 on 2026-12-14. Quotations (CRM) and the
+// catalogue (CRM or SFA) were wrong the same way, and two keys named sections
+// that had since been merged away, which left that section gated by nothing.
+//
+// EVERY section is listed, base features included, as an explicit `{}`. A
+// section missing from this table — or a key here naming no section — fails
+// rights-group-gates.test.ts rather than silently showing or hiding rights.
+//
+// Per-right gating still lives on the right itself (`line` in
+// permission-groups.ts), for a single-line right inside a shared section.
+export const RIGHTS_GROUP_GATES: Readonly<Record<string, SurfaceGate>> =
+  Object.freeze({
+    // Base — every plan.
+    Dashboard: {},
+    Customers: {},
+    "Task Management": {},
+    "Data Import": {},
+    Reports: {},
+    "Login Access": {},
+    "Team & Roles": {},
+    "Notifications & Alarms": {},
+    Settings: {},
+    // Attendance, Leave & Holiday management is sold in every column, so its
+    // rights must be grantable on every plan — same reason
+    // /location-tracking/leaves and /location-tracking/attendance carry no
+    // route gate.
+    Leave: {},
+    "Mobile App, Location & Attendance": {},
+    // Masters follow the modules they configure; these three are mixed bags
+    // (payment types, task types, tax slabs, units) that every plan can need.
+    "Masters — Sales": {},
+    "Masters — HR": {},
+    "Masters — Workspace": {},
+    // ── CRM ──
+    Leads: { line: "crm" },
+    "Deals / Pipeline": { line: "crm" },
+    "Masters — Leads & Deals": { line: "crm" },
+    "WhatsApp Features": { line: "crm", configModule: "whatsapp" },
+    Quotations: { line: "crm", configModule: "quotation" },
+    // ── Catalogue: CRM or SFA ──
+    "Catalogue (Products)": { anyLine: CATALOG_LINES },
+    // ── SFA ──
+    Orders: { line: "sfa" },
+    Dispatch: { line: "sfa", configModule: "dispatch" },
+    "Stock / Inventory": { line: "sfa", configModule: "stock" },
+    "Payments & Finance": { line: "sfa", configModule: "payment" },
+    "Customer Financials": { line: "sfa" },
+    "Schemes & Pricing": { line: "sfa", configModule: "scheme" },
+    "Route Management": { line: "sfa", configModule: "route" },
+    // ── WFA ──
+    Expenses: { line: "wfa", configModule: "expense" },
+    Visits: { line: "wfa" },
+    "Mobile Field Rules": { line: "wfa" },
+    "Masters — Geography & Field": { configModule: "territory" },
+    // ── FSM ──
+    "Service Assets": { line: "fsm" },
+    "Service Settings": { line: "fsm" },
+    // Data Visibility (view_child/parent_data) means nothing without a
+    // reporting tree, so it follows that toggle rather than a plan line.
+    "Data Visibility": { configModule: "reporting_hierarchy" },
+  });
+
 // ── Every gate in one place, for audits ───────────────────────────────────────
 //
 // Keyed by a human label so a failing test names the surface it found. Exists
@@ -225,5 +294,8 @@ export const ALL_GATES: Readonly<Record<string, SurfaceGate>> = Object.freeze({
   ),
   ...Object.fromEntries(
     Object.entries(CUSTOM_FIELD_GATES).map(([k, g]) => [`custom-field:${k}`, g]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(RIGHTS_GROUP_GATES).map(([k, g]) => [`rights:${k}`, g]),
   ),
 });

@@ -24,6 +24,17 @@ import {
   type PermGroup,
   type PermLine,
 } from "@/lib/auth/permission-groups";
+import {
+  RIGHTS_GROUP_GATES,
+  gatePasses,
+  type GateContext,
+} from "@/lib/plans/surface-gates";
+import type { ProductLine } from "@/lib/plans/catalog";
+import {
+  canDeleteEmployeeRole,
+  canGrantFullAccess,
+  isFullAccessRole,
+} from "@/lib/auth/full-access";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { REFERENCE_ROW_CAP } from "@/lib/table/reference-cap";
@@ -40,82 +51,58 @@ interface EmployeeRole {
 }
 
 
-// Maps each rights section to the plan line that unlocks it. Groups not listed
-// here are base features shown on every plan. A group is only shown if the
-// account's purchased plan includes its line (CRM / SFA / WFA / FSM).
-const GROUP_LINE: Record<string, PermLine> = {
-  "Leads": "crm",
-  "Deals / Pipeline": "crm",
-  "WhatsApp Features": "crm",
-  "Masters — Leads & Deals": "crm",
-  "Catalogue (Products)": "sfa",
-  "Quotations": "sfa",
-  "Orders": "sfa",
-  "Dispatch": "sfa",
-  "Payments & Finance": "sfa",
-  "Customer Financials": "sfa",
-  "Expenses": "sfa",
-  "Stock / Inventory": "sfa",
-  "Schemes & Pricing": "sfa",
-  "Visits": "wfa",
-  "Leave": "wfa",
-  "Location & Attendance": "wfa",
-  "Mobile App & Field Force": "wfa",
-  "Mobile Field Rules": "wfa",
-  "Route Management": "wfa",
-  "Service Assets": "fsm",
-  "Service Settings": "fsm",
-};
-
-// Maps a rights section to an Organization-Settings module toggle. A section is
-// hidden when that module is switched OFF in settings. Groups not listed are
-// always shown (no toggle).
-const GROUP_MODULE: Record<string, keyof ModuleSettings> = {
-  "Quotations": "quotation",
-  "Dispatch": "dispatch",
-  "Expenses": "expense",
-  "Payments & Finance": "payment",
-  "Schemes & Pricing": "scheme",
-  "Stock / Inventory": "stock",
-  "WhatsApp Features": "whatsapp",
-  "Route Management": "route",
-  "Masters — Geography & Field": "territory",
-  // Data Visibility (view_child/parent_data) is meaningless without a reporting tree, so it only
-  // appears when Reporting Hierarchy is enabled in Organisation Settings.
-  "Data Visibility": "reporting_hierarchy",
-};
+// Which plan line and module toggle each rights section needs now lives in
+// RIGHTS_GROUP_GATES (lib/plans/surface-gates.ts), next to the route, import and
+// custom-field gates, so this screen answers "is Expenses a WFA feature?" the
+// same way the sidebar, the URL guard and the mobile app do. The two maps that
+// used to live here had drifted apart from them — see rights-group-gates.test.ts.
 
 export default function RolesPage() {
-  const { accountId, isSuperadmin, hasPermission, hasCRM, hasSFA, hasWFA, hasFSM, isModuleEnabled, moduleSettingsLoaded } = useAuth();
+  const {
+    accountId,
+    accountRole,
+    isSuperadmin,
+    hasPermission,
+    hasCRM,
+    hasSFA,
+    hasWFA,
+    hasFSM,
+    hasDMS,
+    hasCustomFeature,
+    isModuleEnabled,
+    moduleSettingsLoaded,
+  } = useAuth();
 
   // Rights sections visible for this account: (1) the plan line must be owned,
   // and (2) the module must be enabled in Organization Settings. Login Access is
   // pinned first.
   const visibleGroups = useMemo(() => {
-    // One lookup for both checks below. Keyed by PermLine, so adding a fifth
-    // line is a compile error here until it is given an entitlement — an
-    // unrecognised line can no longer fall through to "shown to everyone".
-    const owns: Record<PermLine, boolean> = {
+    // One context for every gate below. Keyed by ProductLine, so adding a line
+    // is a compile error here until it is given an entitlement — an unrecognised
+    // line can no longer fall through to "shown to everyone".
+    const owns: Record<ProductLine, boolean> = {
       crm: hasCRM,
       sfa: hasSFA,
       wfa: hasWFA,
       fsm: hasFSM,
+      dms: hasDMS,
     };
-    const lineOk = (cat: string) => {
-      const line = GROUP_LINE[cat];
-      if (!line) return true; // base feature — always shown
-      return owns[line];
+    const ctx: GateContext = {
+      owns,
+      isModuleEnabled: (key) => isModuleEnabled(key as keyof ModuleSettings),
+      hasCustomFeature,
     };
-    const moduleOk = (cat: string) => {
-      const mod = GROUP_MODULE[cat];
-      return !mod || isModuleEnabled(mod); // no toggle → always shown; else honor the setting
-    };
+    // A section with no entry in the table is NOT a base feature — it is a
+    // section somebody forgot, and rights-group-gates.test.ts fails on it. Show
+    // it rather than hiding rights an admin may already depend on.
+    const sectionOk = (cat: string) =>
+      gatePasses(RIGHTS_GROUP_GATES[cat] ?? {}, ctx);
     const permLineOk = (line?: PermLine) => {
       if (!line) return true;
       return owns[line];
     };
     const shown = PERMISSION_GROUPS
-      .filter((g) => lineOk(g.category) && moduleOk(g.category))
+      .filter((g) => sectionOk(g.category))
       // Drop individual rights whose own line the plan doesn't own (e.g. the
       // CRM "Lead & Deal Reports" right inside the shared Reports group).
       .map((g) => ({ ...g, permissions: g.permissions.filter((p) => permLineOk(p.line)) }))
@@ -124,7 +111,7 @@ export default function RolesPage() {
     const rest = shown.filter((g) => g.category !== "Login Access");
     return [...top, ...rest];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasCRM, hasSFA, hasWFA, hasFSM, isModuleEnabled, moduleSettingsLoaded]);
+  }, [hasCRM, hasSFA, hasWFA, hasFSM, hasDMS, hasCustomFeature, isModuleEnabled, moduleSettingsLoaded]);
   // The permission list shows all groups (search removed — the module headers make
   // scanning easy, and the browser's own find works for a specific right).
   const rightsFilter = "";
@@ -264,9 +251,29 @@ export default function RolesPage() {
     }
   };
 
+  // Ask before opening the confirm dialog, so the admin is told WHY a role
+  // cannot go instead of being refused after they confirm.
+  const requestDelete = (role: EmployeeRole) => {
+    const verdict = canDeleteEmployeeRole(role, roles);
+    if (!verdict.ok) {
+      toast.error(verdict.reason);
+      return;
+    }
+    setDeleteRoleTarget(role);
+  };
+
   const doDelete = async () => {
     const id = deleteRoleTarget?.id;
     if (!id) return;
+    // The last Full Access role is not deletable: profiles.employee_role_id is
+    // ON DELETE SET NULL, so it would quietly unhook whoever holds it and leave
+    // the account with no way to appoint an admin ever again (tenant 001317).
+    const verdict = canDeleteEmployeeRole(deleteRoleTarget, roles);
+    if (!verdict.ok) {
+      toast.error(verdict.reason);
+      setDeleteRoleTarget(null);
+      return;
+    }
     setDeletingRole(true);
     const { error } = await supabase.from("employee_roles").delete().eq("id", id);
     setDeletingRole(false);
@@ -338,7 +345,7 @@ export default function RolesPage() {
       render: (role) => (
         <span className="font-medium inline-flex items-center gap-2">
           {role.name}
-          {role.permissions?.all && (
+          {isFullAccessRole(role) && (
             <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-600">Admin</span>
           )}
         </span>
@@ -355,7 +362,7 @@ export default function RolesPage() {
       label: "Permissions",
       render: (role) => (
         <Badge variant="outline" className="font-mono">
-          {role.permissions?.all ? "All (Admin)" : Object.keys(role.permissions || {}).length}
+          {isFullAccessRole(role) ? "All (Admin)" : Object.keys(role.permissions || {}).length}
         </Badge>
       ),
     },
@@ -372,7 +379,7 @@ export default function RolesPage() {
         <RowActions
           editTitle="Edit rights"
           onEdit={() => { handleSelectRole(role); setIsEditing(true); }}
-          onDelete={() => setDeleteRoleTarget(role)}
+          onDelete={() => requestDelete(role)}
         />
       ),
     },
@@ -410,7 +417,7 @@ export default function RolesPage() {
                 }`}
               >
                 {role.name}
-                {role.permissions?.all && (
+                {isFullAccessRole(role) && (
                   <span className="ml-1.5 text-[9px] font-bold uppercase tracking-wider text-emerald-600">Admin</span>
                 )}
               </button>
@@ -496,7 +503,7 @@ export default function RolesPage() {
                         <Copy className="w-4 h-4 mr-2" />
                         Clone
                       </Button>
-                      <Button variant="destructive" size="icon" onClick={() => selectedRole && setDeleteRoleTarget(selectedRole)} disabled={isAdminRole}>
+                      <Button variant="destructive" size="icon" onClick={() => selectedRole && requestDelete(selectedRole)} disabled={isAdminRole}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </>
@@ -561,18 +568,39 @@ export default function RolesPage() {
                   {!permissions.all && (
                     <div className="flex items-center justify-between border-b pb-2">
                       <h3 className="text-lg font-semibold text-foreground">Rights</h3>
-                      {isEditing && !isAdminRole && (
-                        <button
-                          type="button"
-                          onClick={() => toggleAllVisible(!allVisibleOn)}
-                          className="flex items-center gap-2 text-sm text-foreground"
-                        >
-                          <span className={`flex w-5 h-5 items-center justify-center rounded border ${allVisibleOn ? "bg-primary border-primary text-primary-foreground" : "border-input bg-background"}`}>
-                            {allVisibleOn && <Check className="w-3.5 h-3.5" />}
-                          </span>
-                          Select all
-                        </button>
-                      )}
+                      <div className="flex items-center gap-4">
+                        {/* The way BACK to Full Access. "Switch to granular" could
+                            always strip the wildcard; without this an account that
+                            deleted or converted its last admin role could never
+                            appoint another one (tenant 001317). Owner / existing
+                            admin / superadmin only — a granular role holding
+                            manage_roles must not mint itself a wildcard. */}
+                        {isEditing && canGrantFullAccess(accountRole, isSuperadmin) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            onClick={() =>
+                              setPermissions((prev) => ({ ...prev, all: true }))
+                            }
+                          >
+                            <Shield className="w-4 h-4 mr-2" />
+                            Give Full Access
+                          </Button>
+                        )}
+                        {isEditing && !isAdminRole && (
+                          <button
+                            type="button"
+                            onClick={() => toggleAllVisible(!allVisibleOn)}
+                            className="flex items-center gap-2 text-sm text-foreground"
+                          >
+                            <span className={`flex w-5 h-5 items-center justify-center rounded border ${allVisibleOn ? "bg-primary border-primary text-primary-foreground" : "border-input bg-background"}`}>
+                              {allVisibleOn && <Check className="w-3.5 h-3.5" />}
+                            </span>
+                            Select all
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -673,7 +701,18 @@ export default function RolesPage() {
         open={!!deleteRoleTarget}
         onOpenChange={(o) => { if (!o) setDeleteRoleTarget(null); }}
         title="Delete role"
-        description={<>Delete <span className="font-medium text-foreground">{deleteRoleTarget?.name}</span>? This can&apos;t be undone. A role assigned to employees can&apos;t be deleted.</>}
+        /* The old wording — "A role assigned to employees can't be deleted" —
+           was not true: profiles.employee_role_id is ON DELETE SET NULL, so the
+           delete goes through and every employee holding the role is left with
+           no rights at all until they are given another one. */
+        description={
+          <>
+            Delete <span className="font-medium text-foreground">{deleteRoleTarget?.name}</span>? This
+            can&apos;t be undone. Any employee holding this role is left with{" "}
+            <span className="font-medium text-foreground">no rights at all</span> until you give
+            them another one.
+          </>
+        }
         variant="danger"
         confirmLabel="Delete"
         loading={deletingRole}

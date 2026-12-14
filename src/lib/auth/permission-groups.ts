@@ -266,11 +266,18 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     // /location-tracking pages and the matching mobile Field Team screens.
     category: "Mobile App, Location & Attendance",
     note: "Location, attendance and mobile-device rights. View Location Dashboard / Live Feed / Tracking Health / Attendance gate the matching pages on BOTH web and the mobile Field Team module.",
+    // The section itself is a BASE feature — Attendance, Leave & Holiday
+    // Management is sold in every column — so the four live-location rights
+    // carry their own `line` instead. Until 2026-12-14 the whole section was
+    // gated by two keys that named sections merged away years earlier
+    // ("Location & Attendance", "Mobile App & Field Force"), so it was gated by
+    // nothing and a CRM-only tenant was offered tracking rights that no screen
+    // of theirs can use. See RIGHTS_GROUP_GATES.
     permissions: [
-      { id: PERMISSIONS.MOBILE.VIEW_LOCATION_TRACKING, label: "View Location Dashboard" },
-      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED, label: "View Live Feed / All Locations" },
-      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED_MAP, label: "View Map in Live Feed (mobile)" },
-      { id: PERMISSIONS.FIELD.VIEW_TRACKING_HEALTH, label: "View Tracking Health" },
+      { id: PERMISSIONS.MOBILE.VIEW_LOCATION_TRACKING, label: "View Location Dashboard", line: "wfa" },
+      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED, label: "View Live Feed / All Locations", line: "wfa" },
+      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED_MAP, label: "View Map in Live Feed (mobile)", line: "wfa" },
+      { id: PERMISSIONS.FIELD.VIEW_TRACKING_HEALTH, label: "View Tracking Health", line: "wfa" },
       { id: PERMISSIONS.FIELD.VIEW_ATTENDANCE, label: "View Attendance" },
       { id: PERMISSIONS.FIELD.EXPORT_ATTENDANCE, label: "Export Attendance" },
       { id: PERMISSIONS.MOBILE.ALLOW_LOGOUT, label: "Allow Mobile Logout" },
