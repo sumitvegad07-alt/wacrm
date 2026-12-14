@@ -21,7 +21,7 @@ import {
   ConfirmDialog,
 } from '@/components/shared';
 import { logQuotationActivity } from '@/lib/quotations';
-import { customerName } from '@/lib/names/party-name';
+import { partyName } from '@/lib/names/party-name';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { QuotationForm } from '@/components/quotations/quotation-form';
 import { QuotationVersionsPanel } from '@/components/quotations/quotation-versions-panel';
@@ -65,7 +65,7 @@ export default function QuotationViewPage({ params }: { params: Promise<{ id: st
     setLoading(true);
     const { data, error } = await supabase
       .from('quotations')
-      .select('*, contact:contacts!quotations_contact_id_fkey(*)')
+      .select('*, contact:contacts!quotations_contact_id_fkey(*), lead:leads!quotations_lead_id_fkey(name, contact_person)')
       .eq('id', quotationId)
       .single();
 
@@ -203,7 +203,7 @@ export default function QuotationViewPage({ params }: { params: Promise<{ id: st
           </Badge>
         </>
       }
-      meta={<span>Quotation for {customerName(quotation.contact, 'Unknown')}</span>}
+      meta={<span>Quotation for {partyName(quotation, 'Unknown')}</span>}
       actions={
         <>
           {/* Only from the newest version: branching off an older one would fork
@@ -286,7 +286,7 @@ export default function QuotationViewPage({ params }: { params: Promise<{ id: st
               />
               <DetailItem span={2} label="Quotation For">
                 <div className="flex flex-col">
-                  <span>{customerName(quotation.contact, 'Unnamed')}</span>
+                  <span>{partyName(quotation, 'Unnamed')}</span>
                   {quotation.contact?.company && quotation.contact?.name && (
                     <span className="text-caption font-normal text-muted-foreground">{quotation.contact.name}</span>
                   )}
