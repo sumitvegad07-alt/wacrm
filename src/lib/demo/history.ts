@@ -386,8 +386,105 @@ export async function generateHistory(
       punch_out_is_mocked: false,
     };
   });
+  // ── The admin's own attendance ────────────────────────────
+  // The reps above are the only people who used to punch, so on every
+  // Attendance screen the account owner was a solid red stripe: Absent every
+  // day, 0% presence, a row of A's across the Monthly grid. That is the first
+  // thing the eye lands on, and it reads as a broken system rather than as a
+  // person who did not come in.
+  //
+  // So the owner keeps office hours, like the office person they are: in by
+  // half nine, out after half six, from the first rep's city. A handful of days
+  // are left genuinely absent — the Absent badge and the red A have to appear
+  // somewhere, or the screen never shows what it is for.
+  const adminHome = reps[0]?.city;
+  const adminDays = adminHome
+    ? [...new Set(sessions.map((s) => ymd(s.day)))]
+        .sort()
+        .map((key) => ({ key, day: sessions.find((s) => ymd(s.day) === key)!.day }))
+    : [];
+  const adminLastKey = ymd(opts.window.lastDay);
+  const adminRows = adminDays.flatMap(({ key, day }) => {
+    if (rng.chance(0.05)) return []; // the owner is out that day
+    // Same cutoff rule as the reps: on the last day of the window the
+    // `--refresh-now` clock stops the day where it actually is, so today's
+    // row never shows a punch-out that has not happened yet.
+    const cutoff = key === adminLastKey ? opts.cutoffMinutes : null;
+    const inMin = 9 * 60 + 30 + rng.between(-12, 20);
+    const outMin = 18 * 60 + 30 + rng.between(-15, 50);
+    if (cutoff !== null && inMin > cutoff) return [];
+    const endMin = cutoff !== null ? Math.min(outMin, cutoff) : outMin;
+    if (endMin - inMin < 45) return [];
+    const punchIn = istInstant(day, 0, inMin);
+    const end = istInstant(day, 0, endMin);
+    return [{
+      id: uuid(),
+      account_id: accountId,
+      user_id: built.owner.userId,
+      started_at: punchIn.toISOString(),
+      ended_at: end.toISOString(),
+      device_id: `demo-${tenant.key}-admin`,
+      end_reason: "manual",
+      punch_in_lat: Number((adminHome!.lat + (rng.next() - 0.5) * 0.004).toFixed(6)),
+      punch_in_lng: Number((adminHome!.lng + (rng.next() - 0.5) * 0.004).toFixed(6)),
+      punch_in_accuracy_m: rng.between(6, 18),
+      punch_in_is_mocked: false,
+      punch_out_lat: Number((adminHome!.lat + (rng.next() - 0.5) * 0.004).toFixed(6)),
+      punch_out_lng: Number((adminHome!.lng + (rng.next() - 0.5) * 0.004).toFixed(6)),
+      punch_out_accuracy_m: rng.between(6, 18),
+      punch_out_is_mocked: false,
+    }];
+  });
+  sessionRows.push(...adminRows);
+
   await insertChunked(db, "tracking_sessions", sessionRows, 400, "tracking_sessions");
   bump("tracking_sessions", sessionRows.length);
+
+  // ── The punch pair, on EVERY plan ─────────────────────────
+  // The Attendance screen does not read punch_in_lat off the session above —
+  // it reads `location_pings` tagged punch_in / punch_out. So a tenant with no
+  // pings shows a dash in both location columns, which is how a CRM-only
+  // tenant looked once the GPS trail below became WFA-only.
+  //
+  // Two points a day is not tracking. It is where the person stood when they
+  // punched, which is what the geo-fence is checked against and what the
+  // Attendance screen's own MAP buttons open — part of attendance on every
+  // plan. The breadcrumb trail between them stays WFA. These are written for
+  // the whole year, not just the recent window, so picking any date on the
+  // Attendance screen shows a location rather than a dash.
+  const punchPingRows: Record<string, unknown>[] = sessionRows.flatMap((row) => {
+    const common = {
+      account_id: accountId,
+      session_id: row.id,
+      user_id: row.user_id,
+      speed_mps: 0,
+      is_mocked: false,
+    };
+    return [
+      {
+        ...common,
+        lat: row.punch_in_lat,
+        lng: row.punch_in_lng,
+        accuracy_m: row.punch_in_accuracy_m,
+        battery_pct: batteryAt(0),
+        recorded_at: row.started_at,
+        received_at: row.started_at,
+        client_ping_id: uuid(),
+        source: "punch_in",
+      },
+      {
+        ...common,
+        lat: row.punch_out_lat,
+        lng: row.punch_out_lng,
+        accuracy_m: row.punch_out_accuracy_m,
+        battery_pct: batteryAt(1),
+        recorded_at: row.ended_at,
+        received_at: row.ended_at,
+        client_ping_id: uuid(),
+        source: "punch_out",
+      },
+    ];
+  });
 
   // ── Daily distance summaries (all 12 months) ──────────────
   // Unique on (account_id, user_id, day), so upsert rather than insert: the
@@ -461,12 +558,14 @@ export async function generateHistory(
         is_mocked: false,
         client_ping_id: uuid(),
         // Allowed: auto | punch_in | punch_out | visit_check_in |
-        // visit_check_out | trace. The first and last ping of a session are the
-        // punch pair; everything between is the background trace.
-        source: i === 0 ? "punch_in" : i === steps ? "punch_out" : "auto",
+        // visit_check_out | trace. The punch pair is written above, for every
+        // plan; this loop is the background trace between them, so it no
+        // longer tags its own first and last point as the punch.
+        source: "auto",
       });
     }
   }
+  pingRows.push(...punchPingRows);
   await insertChunked(db, "location_pings", pingRows, 500, "location_pings");
   bump("location_pings", pingRows.length);
 
