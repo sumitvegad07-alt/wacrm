@@ -34,9 +34,16 @@ export interface FullAccessRoleLike {
 }
 
 /** True when the role carries the `all` wildcard. The NAME means nothing: a
- *  tenant may rename "Admin" or create "Manager" with full access. */
+ *  tenant may rename "Admin" or create "Manager" with full access.
+ *
+ *  Accepts the boolean AND the string "true", because that is exactly what
+ *  grants the role full access everywhere else: rbac.ts's isTrue() takes both,
+ *  and the SQL side reads `permissions ->> 'all' = 'true'`, which renders a
+ *  JSON boolean and a JSON string identically. A stricter test here would have
+ *  left a role that the app treats as full access unprotected by the guard. */
 export function isFullAccessRole(role: FullAccessRoleLike | null | undefined): boolean {
-  return (role?.permissions as { all?: boolean } | null | undefined)?.all === true;
+  const all = (role?.permissions as { all?: unknown } | null | undefined)?.all;
+  return all === true || all === "true";
 }
 
 export type DeleteRoleVerdict = { ok: true } | { ok: false; reason: string };

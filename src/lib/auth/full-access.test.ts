@@ -31,6 +31,21 @@ describe("isFullAccessRole", () => {
     expect(isFullAccessRole({ id: "x", name: "Rep", permissions: null })).toBe(false);
     expect(isFullAccessRole(rep)).toBe(false);
   });
+
+  it("reads the wildcard the way the rest of the product does", () => {
+    // rbac.ts isTrue() accepts the string, and SQL's `permissions ->> 'all'`
+    // cannot tell a JSON boolean from a JSON string — both render as 'true'.
+    // A stricter test here would leave a role the app treats as full access
+    // unprotected by the delete guard.
+    expect(isFullAccessRole({ id: "x", name: "Admin", permissions: { all: "true" } })).toBe(true);
+    expect(isFullAccessRole({ id: "x", name: "Admin", permissions: { all: false } })).toBe(false);
+    expect(isFullAccessRole({ id: "x", name: "Admin", permissions: { all: "false" } })).toBe(false);
+  });
+
+  it("counts a string wildcard when guarding the last role", () => {
+    const stringy = { id: "r9", name: "Admin", permissions: { all: "true" } };
+    expect(canDeleteEmployeeRole(stringy, [stringy, rep]).ok).toBe(false);
+  });
 });
 
 describe("canDeleteEmployeeRole", () => {
