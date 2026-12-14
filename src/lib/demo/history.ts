@@ -263,10 +263,14 @@ function planDays(
       if (eligible.length === 0) continue;
 
       const sessionId = uuid();
+      // visitsPerDay [0, 0] means a tenant that has no Visits screen at all —
+      // a CRM-only plan. It must produce zero, not the floor of one that every
+      // other tenant wants so a slow day still shows a call.
+      const noVisits = tenant.visitsPerDay[1] === 0;
       const base = rng.between(tenant.visitsPerDay[0], tenant.visitsPerDay[1]);
-      let want = Math.max(1, Math.round(base * w));
+      let want = noVisits ? 0 : Math.max(1, Math.round(base * w));
       // A part-day (today, cut off at the clock) gets proportionally fewer.
-      if (cutoff !== null) {
+      if (cutoff !== null && !noVisits) {
         const fullSpan = punchOutMin - punchInMin;
         const haveSpan = endMin - punchInMin;
         want = Math.max(1, Math.round(want * (haveSpan / Math.max(1, fullSpan))));
@@ -340,6 +344,15 @@ export async function generateHistory(
   const { sessions, visits, workedDays } = planDays(built, opts);
   log(`    planned ${sessions.length} working days, ${visits.length} visits`);
 
+  // Field tracking — the day's distance, the raw GPS trail and the device
+  // health snapshots — belongs to WFA. Attendance does not: punching in and out
+  // is sold on every plan, so `tracking_sessions` below is written for every
+  // tenant and only what the Location Tracking screens feed is skipped. Without
+  // this a CRM-only tenant is given a year of GPS it has no screen to show it
+  // on. Visits need no guard here because a CRM tenant's `visitsPerDay` is
+  // [0, 0], so `visits` is already empty.
+  const fieldDays = lines.wfa ? sessions : [];
+
   // ── Attendance: tracking_sessions ─────────────────────────
   const sessionRows = sessions.map((s) => {
     const rep = repByIndex.get(s.repIndex)!;
@@ -379,7 +392,7 @@ export async function generateHistory(
   // ── Daily distance summaries (all 12 months) ──────────────
   // Unique on (account_id, user_id, day), so upsert rather than insert: the
   // daily refresh re-writes today's row every run.
-  const summaryRows = sessions.map((s) => {
+  const summaryRows = fieldDays.map((s) => {
     const rep = repByIndex.get(s.repIndex)!;
     const pings = Math.max(6, Math.round((s.punchOut.getTime() - s.punchIn.getTime()) / 600_000));
     return {
@@ -413,7 +426,7 @@ export async function generateHistory(
   const pingCutoffMs = istInstant(pingCutoff, 0, 0).getTime();
   const pingRows: Record<string, unknown>[] = [];
 
-  for (const s of sessions) {
+  for (const s of fieldDays) {
     if (s.punchIn.getTime() < pingCutoffMs) continue;
     const rep = repByIndex.get(s.repIndex)!;
     const dayVisits = visits.filter(
@@ -459,7 +472,7 @@ export async function generateHistory(
 
   // ── Device health, recent days only (feeds the Health screen) ──
   const healthRows: Record<string, unknown>[] = [];
-  for (const s of sessions) {
+  for (const s of fieldDays) {
     if (s.punchIn.getTime() < pingCutoffMs) continue;
     const rep = repByIndex.get(s.repIndex)!;
     healthRows.push({
@@ -842,7 +855,7 @@ export async function generateHistory(
   // "Today's Tasks" widget and the Follow-ups screen are not empty.
   {
     const taskTypes = ["Task", "Call", "Visit", "Meeting", "Follow up"];
-    const titles = [
+    const titles = tenant.taskTitles ?? [
       "Collect outstanding payment",
       "Share updated rate list",
       "Follow up on pending order",
@@ -1027,7 +1040,11 @@ async function generateCrm(db: DB, built: BuiltTenant, opts: HistoryOptions): Pr
         stage_id: stage.id,
         lead_id: lead.id,
         deal_for: "lead",
-        title: `${tenant.customerKind === "household" ? "AMC / Service" : "Supply"} enquiry — ${rng.pick(city0(tenant))}`,
+        title: `${
+          tenant.dealSubjects
+            ? rng.pick(tenant.dealSubjects)
+            : `${tenant.customerKind === "household" ? "AMC / Service" : "Supply"} enquiry`
+        } — ${rng.pick(city0(tenant))}`,
         value: rng.messyAmount(20000, 600000),
         currency: "INR",
         status,

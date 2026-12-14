@@ -196,13 +196,18 @@ async function main() {
     // would simply add a second year on top of the first. So it is skipped if
     // anything is already there, and --force-history is the deliberate override
     // (pair it with --teardown for a clean rebuild).
-    const { count: existingVisits } = await db
-      .from("site_visits")
+    // The marker is attendance, not visits. Visits are a WFA screen, so a
+    // CRM-only tenant never has one — and this check read site_visits, which
+    // meant every re-run on that tenant quietly laid a SECOND year of leads,
+    // deals and quotations on top of the first. Every plan punches in, and
+    // nothing but this history pass writes tracking_sessions.
+    const { count: existingDays } = await db
+      .from("tracking_sessions")
       .select("*", { count: "exact", head: true })
       .eq("account_id", built.accountId);
 
-    if ((existingVisits ?? 0) > 0 && !FORCE_HISTORY) {
-      log(`  history: already present (${existingVisits} visits) — skipping.`);
+    if ((existingDays ?? 0) > 0 && !FORCE_HISTORY) {
+      log(`  history: already present (${existingDays} working days) — skipping.`);
       log(`           pass --force-history to add more, or --teardown first for a clean rebuild.`);
       continue;
     }

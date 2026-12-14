@@ -34,7 +34,7 @@ export type CustomerKind = "site" | "retailer" | "household" | "dealer";
 
 export interface DemoTenant {
   /** Short key: the CLI's --only value and the email suffix. */
-  key: "wfa" | "sfa" | "wfacrm" | "sfacrm";
+  key: "wfa" | "sfa" | "wfacrm" | "sfacrm" | "crm";
   company: string;
   industry: string;
   plan: PlanId;
@@ -48,6 +48,20 @@ export interface DemoTenant {
   customersPerRep: [number, number];
   /** Visits a rep logs on a normal working day, inclusive range. */
   visitsPerDay: [number, number];
+  /**
+   * What this tenant's deals are ABOUT. Every deal title is one of these plus
+   * the area it is in, so a Deals list reads like a real pipeline instead of
+   * three hundred rows of the same sentence. Omit it and the title falls back
+   * to the customer kind, which is all the first four tenants ever had.
+   */
+  dealSubjects?: string[];
+  /**
+   * What this tenant's follow-ups SAY. The default list is written for a
+   * distributor — "Collect outstanding payment", "Re-stock counter display" —
+   * which is nonsense on a plan that has neither orders nor stock. Omit it and
+   * that default stands.
+   */
+  taskTitles?: string[];
   /**
    * Modules switched on beyond `defaultModuleSettings(plan)`. Beat Planning
    * (route) ships off by default but is a strong demo, so the two SFA tenants
@@ -145,9 +159,65 @@ const FACILITY_CONSUMABLES: DemoCategory[] = [
   { name: "Uniforms", products: [["Housekeeping Uniform Set", 780, "Pieces"], ["Security Guard Uniform Set", 1150, "Pieces"], ["Apron Cotton", 260, "Pieces"], ["Cap with Logo", 140, "Pieces"], ["ID Card with Lanyard", 95, "Pieces"], ["Winter Jacket", 1340, "Pieces"]] },
 ];
 
-// ── The four tenants ────────────────────────────────────────
+// A CRM-only buyer sells something considered and quoted, not something
+// delivered off a van: the money is in the follow-up, not the route. Rooftop
+// solar is that business — the lead arrives from a hoarding or a portal, a
+// quotation decides it, and the customer is won months later.
+const SOLAR: DemoCategory[] = [
+  { name: "Solar Panels", products: [["Mono PERC Panel 540W", 11800, "Pieces"], ["Mono PERC Panel 450W", 9900, "Pieces"], ["TOPCon Bifacial Panel 580W", 14200, "Pieces"], ["Polycrystalline Panel 335W", 7400, "Pieces"], ["Half Cut Mono Panel 395W", 8700, "Pieces"], ["Flexible Panel 200W", 6200, "Pieces"]] },
+  { name: "Inverters", products: [["On Grid Inverter 3kW Single Phase", 28500, "Pieces"], ["On Grid Inverter 5kW Single Phase", 39500, "Pieces"], ["On Grid Inverter 10kW Three Phase", 72000, "Pieces"], ["Hybrid Inverter 5kW", 86000, "Pieces"], ["Off Grid Inverter 3kVA", 34500, "Pieces"], ["Micro Inverter 600W", 12500, "Pieces"]] },
+  { name: "Mounting & Structure", products: [["GI Mounting Structure per kW", 4800, "Pieces"], ["Elevated Structure per kW", 9500, "Pieces"], ["Module Mounting Clamp Set", 420, "Pieces"], ["Roof Ballast Block", 260, "Pieces"], ["Cable Tray 2m Galvanised", 1150, "Pieces"], ["Earthing Kit Copper", 2650, "Pieces"]] },
+  { name: "Balance of System", products: [["ACDB Box Single Phase", 3400, "Pieces"], ["DCDB Box 2 String", 3900, "Pieces"], ["Solar DC Cable 4sqmm per Metre", 55, "Pieces"], ["MC4 Connector Pair", 180, "Pieces"], ["Lightning Arrester", 2900, "Pieces"], ["Net Meter Installation Charge", 4500, "Pieces"]] },
+  { name: "Service & AMC", products: [["Rooftop Site Survey", 1500, "Pieces"], ["Installation Charges per kW", 6500, "Pieces"], ["Panel Cleaning per Visit", 900, "Pieces"], ["AMC Basic Yearly (up to 5kW)", 5400, "Pieces"], ["AMC Premium Yearly (up to 10kW)", 9800, "Pieces"], ["Subsidy Paperwork Assistance", 3500, "Pieces"]] },
+];
+
+// ── The five tenants ────────────────────────────────────────
 
 export const DEMO_TENANTS: DemoTenant[] = [
+  {
+    // CRM-only: no field half at all. visitsPerDay is [0, 0] because Visits is
+    // a WFA screen — this tenant's people punch in and work the phone, and
+    // generateHistory writes no visit, no GPS ping and no device health for a
+    // plan that does not sell them.
+    key: "crm",
+    company: "Suryoday Solar Energy",
+    industry: "Solar Rooftop",
+    plan: "CRM",
+    adminEmail: "ozzocrm@gmail.com",
+    adminName: "Suryoday Admin",
+    cities: AHMEDABAD_BELT,
+    catalogue: SOLAR,
+    customerKind: "household",
+    customersPerRep: [12, 18],
+    visitsPerDay: [0, 0],
+    dealSubjects: [
+      "Rooftop solar 3 kW",
+      "Rooftop solar 5 kW",
+      "Rooftop solar 8 kW",
+      "Bungalow rooftop 10 kW",
+      "Society rooftop 20 kW",
+      "Factory shed 50 kW",
+      "Hybrid system with battery",
+      "Off grid system for farm",
+      "Net metering and subsidy file",
+      "Panel cleaning contract",
+      "Inverter replacement",
+      "AMC renewal",
+    ],
+    taskTitles: [
+      "Call back after the site survey",
+      "Share the quotation on WhatsApp",
+      "Follow up on the quotation",
+      "Fix the site survey appointment",
+      "Explain the subsidy process",
+      "Collect the electricity bill copy",
+      "Negotiation meeting",
+      "Confirm the installation date",
+      "Send the panel brochure",
+      "Ask for a referral",
+    ],
+    extraModules: [],
+  },
   {
     key: "wfa",
     company: "Shreeji Facility Services",
