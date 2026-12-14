@@ -97,7 +97,16 @@ export const dsrReportConfig: ReportDefinition = {
     // Attendance
     { key: 'days_present', label: 'Days Present', type: 'number', gate: { line: 'wfa' } },
     { key: 'leave_days', label: 'Leave Days', type: 'number', gate: { line: 'wfa' } },
+    // Travelled distance off the GPS trace — the same figure, from the same
+    // algorithm, as Tracking Health and the Live Feed. It used to be the
+    // odometer reading, which counts only sessions where BOTH photos were
+    // captured and so read 0 for every rep under every period
+    // (20261214170000_dsr_travelled_distance.sql).
     { key: 'distance_km', label: 'Distance (km)', type: 'number', gate: { line: 'wfa' } },
+    // The allowance figure, kept under its own name. Off by default: most
+    // accounts do not collect both odometer photos, and a second zero beside a
+    // real number invites the question the first one did.
+    { key: 'odometer_km', label: 'Odometer (km)', type: 'number', gate: { line: 'wfa' } },
     // Visits
     { key: 'total_visits', label: 'Total Visits', type: 'number', gate: { line: 'wfa' } },
     // A visit (WFA) that produced an order (SFA): EXISTS(orders) inside the subquery.

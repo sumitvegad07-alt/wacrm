@@ -122,6 +122,12 @@ const ROUTE_GATES: readonly (SurfaceGate & { prefix: string })[] = [
   { prefix: "/pending-dispatch", line: "sfa", configModule: "pending_dispatch" },
   { prefix: "/payments", line: "sfa", configModule: "payment" },
   { prefix: "/routes", line: "sfa", configModule: "route" },
+  // Customer channel mapping (who supplies whom) exists only to split primary
+  // from secondary sales, which the sheet sells in the SFA column
+  // ("Primary / Secondary Sales Management"). The screen had no gate, and the
+  // setting that reveals it was offered to every plan, so a WFA tenant could
+  // switch secondary sales on and open it.
+  { prefix: "/contacts/mapping", line: "sfa" },
   // ── FSM ──
   { prefix: "/service", line: "fsm" },
   // ── WFA ──

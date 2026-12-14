@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/client";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useAuth } from "@/hooks/use-auth";
 import { Expense, ExpenseType, Profile, CustomField } from "@/types";
+import { defaultAmount, isPerKmRate, ratePerKm } from "@/lib/expenses/rate";
 import { cn } from "@/lib/utils";
 import { CustomFieldInput } from "@/components/ui/custom-field-input";
 import { CustomFieldsSectionRenderer } from "@/components/custom-fields/custom-fields-section-renderer";
@@ -152,8 +153,10 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
     setSelectedType(type || null);
     
     if (type) {
-      let activeAmount = type.default_amount;
-      let activeRate = type.rate_per_km;
+      // Through the helpers: a never-configured column is 0, not null. A null
+      // activeAmount went straight into form.setValue("amount", ...).
+      let activeAmount = defaultAmount(type);
+      let activeRate = ratePerKm(type);
       
       // Resolve Rate Tier (keyed on the employee's role)
       if (type.enable_rate_tiers && profile?.employee_role_id) {
@@ -174,7 +177,12 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
       setResolvedAmount(activeAmount);
       setResolvedRate(activeRate);
       
-      if (type.is_per_km === "NO") {
+      // NOT `=== "NO"`: Food, Hotel and Mobile Recharge carry is_per_km NULL,
+      // so they fell into the else and prefilled 0 instead of their ₹200 /
+      // ₹1200 / ₹299 default — and the amount box below was locked for anyone
+      // who is not an admin, which made the three commonest expense types
+      // unusable for a rep. Reported 2026-12-14.
+      if (!isPerKmRate(type)) {
         form.setValue("amount", activeAmount);
       } else {
         form.setValue("amount", 0);
@@ -189,8 +197,8 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
   const recomputeFromOdometer = (start: number, end: number) => {
     const km = end > start ? end - start : 0;
     form.setValue("travel_km", km);
-    if (selectedType && selectedType.is_per_km !== "NO") {
-      const rate = resolvedRate !== null ? resolvedRate : selectedType.rate_per_km;
+    if (isPerKmRate(selectedType)) {
+      const rate = resolvedRate !== null ? resolvedRate : ratePerKm(selectedType);
       form.setValue("amount", km * rate);
     }
   };
@@ -267,7 +275,9 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
       travel_km: selectedType?.allowance_type === "TRAVELLING" ? data.travel_km : null,
       odometer_start: selectedType?.allowance_type === "TRAVELLING" ? (data.odometer_start || null) : null,
       odometer_end: selectedType?.allowance_type === "TRAVELLING" ? (data.odometer_end || null) : null,
-      rate_per_km: selectedType?.is_per_km !== "NO" ? (resolvedRate !== null ? resolvedRate : selectedType?.rate_per_km) : null,
+      rate_per_km: isPerKmRate(selectedType)
+        ? (resolvedRate !== null ? resolvedRate : ratePerKm(selectedType))
+        : null,
       remarks: data.remarks,
       proof_file: proofUrl,
       status: "Pending", // Reset to pending if edited by employee
@@ -349,7 +359,7 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
               />
             </FormField>
 
-            {selectedType?.allowance_type === "TRAVELLING" && selectedType.is_per_km !== "NO" && (
+            {selectedType?.allowance_type === "TRAVELLING" && isPerKmRate(selectedType) && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-3">
                   <FormField label="Odometer Start (KM)">
@@ -372,7 +382,7 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
                   </FormField>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Distance: {form.watch("travel_km") || 0} KM × ₹{resolvedRate !== null ? resolvedRate : selectedType.rate_per_km}/KM
+                  Distance: {form.watch("travel_km") || 0} KM × ₹{resolvedRate !== null ? resolvedRate : ratePerKm(selectedType)}/KM
                   {" = ₹"}{form.watch("amount") || 0}
                 </p>
               </div>
@@ -401,7 +411,14 @@ export function ExpenseForm({ open, onOpenChange, asPage = false, expense, onSav
                 }}
                 renderCustomSystemField={(field) => {
                   if (field.system_key === "amount") {
-                    const isDisabled = !selectedType || (!isAdmin && ((!selectedType.amount_changeable && selectedType.is_per_km === "NO") || selectedType.is_per_km !== "NO"));
+                    // A per-km type computes its own amount, so the box is
+                    // read-only; a flat type is editable unless the admin said
+                    // otherwise. Asked through isPerKmRate so a NULL is_per_km
+                    // counts as flat rather than locking the field.
+                    const perKm = isPerKmRate(selectedType);
+                    const isDisabled =
+                      !selectedType ||
+                      (!isAdmin && (perKm || !selectedType.amount_changeable));
                     return (
                       <Input
                         type="number"

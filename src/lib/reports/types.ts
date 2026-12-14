@@ -38,9 +38,6 @@ export interface ReportDimension {
   label: string;
   category?: 'customer' | 'user' | 'area' | 'time' | 'product';
   requiredModule?: keyof ModuleSettings | string;
-  /** Same meaning as ReportMeasure.gate — a dimension that groups by a module
-   *  the plan does not include must not be offered either. */
-  gate?: SurfaceGate;
   requiredFeature?: string;
   requiredCustomField?: string;
   allowedChildDimensions?: string[];
@@ -129,6 +126,21 @@ export interface TabConfig {
    *  that has not switched the module on must not be offered either — the
    *  module is meant to be invisible until an admin turns it on. */
   requiresFeature?: 'buying_status';
+  /**
+   * Plan entitlement for this whole tab — the same `SurfaceGate` the sidebar,
+   * the route guard, the settings rail and the report measures read, evaluated
+   * by the same `gatePasses`. Use it where a tab GROUPS BY another line's
+   * records: the Visit report's Lead tab reads `leads`, so on a plan without
+   * CRM it can only ever be empty, and an empty tab beside a full one reads as
+   * broken rather than as "not bought".
+   *
+   * There used to be a `gate` on ReportDimension instead. It was read by
+   * nothing — dimensions are not user-pickable, they come from the tab — so it
+   * was removed rather than left looking like protection. A gate that gates
+   * nothing is worse than no gate (WORKING-AGREEMENT.md §7). Honoured in
+   * report-viewer.tsx `visibleTabs`.
+   */
+  gate?: SurfaceGate;
   /** Execute this tab against a different registry module than the report's own.
    *  Tabs normally only change the dimension, because every tab of a report reads
    *  the same base table. Ageing breaks that: it lists master records that have

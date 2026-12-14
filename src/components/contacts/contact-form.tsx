@@ -7,7 +7,7 @@ import { codePlaceholder } from '@/lib/codes/auto-codes';
 import {
   canEditParentByHand,
   eligibleParents,
-  readMappingMode,
+  effectiveMappingMode,
   type MappingMode,
 } from '@/lib/customers/mapping';
 
@@ -350,7 +350,7 @@ export function ContactForm({
     setProfiles((profRes.data || []) as Profile[]);
     // Customer mapping. Only fetched when the account has chosen a mode, so a
     // tenant with mapping off pays nothing for it.
-    const mode = readMappingMode(acctRes.data?.settings);
+    const mode = effectiveMappingMode(acctRes.data?.settings, hasSFA);
     setMappingMode(mode);
     if (mode !== 'off') {
       const { data: cands } = await supabase

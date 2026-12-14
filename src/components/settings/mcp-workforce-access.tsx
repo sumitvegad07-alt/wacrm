@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { getMcpWorkforceAccess, setMcpWorkforceAccess } from "@/app/actions/mcp-settings";
+import { useAuth } from "@/hooks/use-auth";
 import { FALLBACK_BASE_URL, isLocalHost } from "@/lib/mcp/oauth/issuer";
 import { errorMessage } from '@/lib/errors/message';
 
@@ -36,7 +37,34 @@ function connectorUrl(): string {
   return `${isLocalHost(host) ? FALLBACK_BASE_URL : origin.replace(/\/+$/, "")}/api/mcp`;
 }
 
+/**
+ * What the connector can actually read on THIS plan, as a sentence.
+ *
+ * The card said "Your customers, orders and payments are always available to
+ * it" to every tenant. A WFA tenant has neither orders nor payments — the
+ * lines are not in its column and RLS has no rows to give — so the one
+ * sentence describing the feature promised two modules the account had not
+ * bought. Reported 2026-12-14. Customers and tasks are base on every plan, so
+ * the sentence is never empty.
+ */
+export function connectorDataSentence(opts: {
+  hasCRM: boolean;
+  hasSFA: boolean;
+  hasWFA: boolean;
+  isModuleEnabled: (key: "payment" | "expense") => boolean;
+}): string {
+  const parts = ["customers", "tasks"];
+  if (opts.hasCRM) parts.push("leads and deals");
+  if (opts.hasWFA) parts.push("visits");
+  if (opts.hasWFA && opts.isModuleEnabled("expense")) parts.push("expenses");
+  if (opts.hasSFA) parts.push("orders");
+  if (opts.hasSFA && opts.isModuleEnabled("payment")) parts.push("payments");
+  const last = parts.pop() as string;
+  return `${parts.join(", ")} and ${last}`;
+}
+
 export function McpWorkforceAccessCard() {
+  const { hasCRM, hasSFA, hasWFA, isModuleEnabled } = useAuth();
   const [enabled, setEnabled] = useState(false);
   const [canChange, setCanChange] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -105,9 +133,9 @@ export function McpWorkforceAccessCard() {
       <CardHeader>
         <CardTitle className="text-base">AI tools and employee data</CardTitle>
         <CardDescription>
-          Controls what a connected AI tool (Claude, ChatGPT) may read. Your
-          customers, orders and payments are always available to it; this
-          switch is only about your people.
+          Controls what a connected AI tool (Claude, ChatGPT) may read. Your{" "}
+          {connectorDataSentence({ hasCRM, hasSFA, hasWFA, isModuleEnabled })}{" "}
+          are always available to it; this switch is only about your people.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

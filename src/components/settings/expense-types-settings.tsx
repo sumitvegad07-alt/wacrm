@@ -18,6 +18,11 @@ import { Plus, Trash2, Edit2, Wallet, Car, FileCheck, Info } from "lucide-react"
 import { toast } from "sonner";
 import { ExpenseType, AllowanceType, IsPerKm } from "@/types";
 import {
+  defaultAmount as readDefaultAmount,
+  expenseRateLabel,
+  ratePerKm as readRatePerKm,
+} from "@/lib/expenses/rate";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -119,12 +124,17 @@ export function ExpenseTypesSettings() {
     setEditingId(et.id);
     setAllowanceType(et.allowance_type);
     setExpenseName(et.expense_name);
-    setDefaultAmount(et.default_amount.toString());
+    // `.toString()` on a null column threw here, so Edit was dead on every
+    // Regular type seeded in one batch with a travel type — Food, Hotel and
+    // Mobile Recharge on every demo tenant. A never-configured column reads as
+    // 0, and a never-configured is_per_km as 'NO', which is what the form means
+    // by it.
+    setDefaultAmount(String(readDefaultAmount(et)));
     setAmountChangeable(et.amount_changeable);
     setProofRequired(et.proof_required);
     setStatus(et.status);
-    setIsPerKm(et.is_per_km);
-    setRatePerKm(et.rate_per_km.toString());
+    setIsPerKm(et.is_per_km ?? "NO");
+    setRatePerKm(String(readRatePerKm(et)));
     setEnableRateTiers(et.enable_rate_tiers || false);
     
     // Fetch rate tiers
@@ -441,12 +451,7 @@ export function ExpenseTypesSettings() {
                         </span>
                       </div>
                       <div className="text-sm text-muted-foreground mt-1 flex gap-4">
-                        <span>
-                          {et.is_per_km !== 'NO' 
-                            ? `Rate: ₹${et.rate_per_km}/km (${et.is_per_km})`
-                            : `Default: ₹${et.default_amount}`
-                          }
-                        </span>
+                        <span>{expenseRateLabel(et)}</span>
                         <span>•</span>
                         <span>{et.amount_changeable ? "Editable" : "Fixed"}</span>
                         <span>•</span>

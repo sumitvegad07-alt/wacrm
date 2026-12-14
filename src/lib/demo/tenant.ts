@@ -134,8 +134,37 @@ async function seedOnce(
     log(`    ${label}: already seeded (${count})`);
     return;
   }
-  await must(`${label} insert`, db.from(table).insert(rows) as any);
+  // One request per distinct SET OF KEYS, not one for the whole array.
+  //
+  // PostgREST builds a single INSERT from a multi-row body, with the column
+  // list taken from the UNION of the rows' keys, and writes NULL for any row
+  // that does not supply one. A column the table defaults ('NO', 0, true) is
+  // therefore defaulted only while every row in the batch leaves it out — add
+  // one row that sets it and the others get NULL instead, silently. That is
+  // how three expense types shipped with is_per_km NULL and printed
+  // "Rate: ₹null/km (null)". Grouping by key-set means a row's missing column
+  // is missing from its request too, so the table's own default applies.
+  for (const group of groupByKeySet(rows)) {
+    await must(`${label} insert`, db.from(table).insert(group) as any);
+  }
   log(`    ${label}: ${rows.length}`);
+}
+
+/**
+ * Split rows into runs that all name exactly the same keys, keeping the
+ * original order within each group. Exported for its test.
+ */
+export function groupByKeySet(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const key = Object.keys(row).sort().join("\u0000");
+    const existing = groups.get(key);
+    if (existing) existing.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()];
 }
 
 export async function insertChunked(
@@ -604,13 +633,21 @@ async function seedMasters(
   );
 
   if (lines.wfa) {
+    // EVERY row names EVERY column. seedOnce sends the array as ONE PostgREST
+    // insert, and PostgREST builds the column list from the union of the rows'
+    // keys and writes NULL — not the column default — wherever a row is missing
+    // one. The three REGULAR rows used to omit `is_per_km`, so they landed with
+    // is_per_km NULL beside the travel rows that set it, and Expense Settings
+    // printed "Rate: ₹null/km (null)" under Food in the middle of the demo
+    // film. Omitting a key in a MULTI-ROW insert is not the same as omitting it
+    // in a single-row one. 2026-12-14.
     await seedOnce(db, "expense_types", a, "expense types", [
-      { account_id: a, allowance_type: "REGULAR", expense_name: "Food", default_amount: 200, created_by: ownerUserId },
-      { account_id: a, allowance_type: "REGULAR", expense_name: "Hotel", default_amount: 1200, created_by: ownerUserId },
-      { account_id: a, allowance_type: "REGULAR", expense_name: "Mobile Recharge", default_amount: 299, created_by: ownerUserId },
-      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Travel by Bike", is_per_km: "SYSTEM", rate_per_km: 4, created_by: ownerUserId },
-      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Travel by Car", is_per_km: "SYSTEM", rate_per_km: 9, created_by: ownerUserId },
-      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Bus / Train Fare", created_by: ownerUserId },
+      { account_id: a, allowance_type: "REGULAR", expense_name: "Food", default_amount: 200, is_per_km: "NO", rate_per_km: 0, created_by: ownerUserId },
+      { account_id: a, allowance_type: "REGULAR", expense_name: "Hotel", default_amount: 1200, is_per_km: "NO", rate_per_km: 0, created_by: ownerUserId },
+      { account_id: a, allowance_type: "REGULAR", expense_name: "Mobile Recharge", default_amount: 299, is_per_km: "NO", rate_per_km: 0, created_by: ownerUserId },
+      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Travel by Bike", default_amount: 0, is_per_km: "SYSTEM", rate_per_km: 4, created_by: ownerUserId },
+      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Travel by Car", default_amount: 0, is_per_km: "SYSTEM", rate_per_km: 9, created_by: ownerUserId },
+      { account_id: a, allowance_type: "TRAVELLING", expense_name: "Bus / Train Fare", default_amount: 0, is_per_km: "NO", rate_per_km: 0, created_by: ownerUserId },
     ], log);
   }
 

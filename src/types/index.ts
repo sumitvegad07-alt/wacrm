@@ -907,9 +907,15 @@ export interface ExpenseType {
   account_id: string;
   allowance_type: AllowanceType;
   expense_name: string;
-  default_amount: number;
-  is_per_km: IsPerKm;
-  rate_per_km: number;
+  // All three columns are NULLABLE in the database (migration 058 gives them
+  // defaults, not NOT NULL), and PostgREST writes NULL rather than the default
+  // for a key missing from one row of a multi-row insert — which is how Food,
+  // Hotel and Mobile Recharge got is_per_km NULL. Declaring them non-nullable
+  // is what let `₹${et.rate_per_km}/km` and `et.rate_per_km.toString()` reach
+  // production. Read them through lib/expenses/rate.ts.
+  default_amount: number | null;
+  is_per_km: IsPerKm | null;
+  rate_per_km: number | null;
   enable_rate_tiers?: boolean;
   amount_changeable: boolean;
   proof_required: boolean;

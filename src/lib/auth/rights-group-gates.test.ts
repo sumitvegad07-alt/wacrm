@@ -149,3 +149,95 @@ describe("the other plans keep their answers", () => {
     }
   });
 });
+
+// ── Per-right gates inside a shared section ───────────────────────────────────
+//
+// 2026-12-14, from the demo film: a WFA tenant's Reports rights group still
+// listed "Sales & Order Reports", "Payment Reports", "Ageing / Outstanding
+// Reports" and "Stock Reports" — rights over four screens its plan refuses to
+// open. The section itself is correctly base (every column of the sheet sells
+// "Reports"); only the rights INSIDE it are per-line, and only VIEW_CRM carried
+// a gate. Each right now names the same gate as the report's own route, so the
+// two can never say different things.
+
+/** Every right in a group, keyed by id, for the assertions below. */
+const rightsIn = (category: string) =>
+  PERMISSION_GROUPS.find((g) => g.category === category)?.permissions ?? [];
+
+const rightVisible = (category: string, id: string, ctx: GateContext) => {
+  const right = rightsIn(category).find((p) => p.id === id);
+  expect(right, `${id} is not a right in "${category}"`).toBeDefined();
+  return gatePasses(right!.gate, ctx);
+};
+
+describe("Reports rights follow the report they unlock", () => {
+  // Every report right, with the ROUTE_GATES key its gate must equal.
+  const REPORT_RIGHTS: Record<string, string> = {
+    view_sales_reports: "route:/reports/orders",
+    view_payment_reports: "route:/reports/payments",
+    view_ageing_reports: "route:/reports/ageing",
+    view_crm_reports: "route:/reports/leads",
+    view_field_reports: "route:/reports/visits",
+    view_expense_reports: "route:/reports/expenses",
+    view_stock_reports: "route:/reports/stock",
+  };
+
+  it("matches each report right to that report's own route gate", () => {
+    for (const [id, gateKey] of Object.entries(REPORT_RIGHTS)) {
+      const right = rightsIn("Reports").find((p) => p.id === id);
+      expect(right, `no Reports right with id ${id}`).toBeDefined();
+      expect(right!.gate, `${id} disagrees with ${gateKey}`).toEqual(ALL_GATES[gateKey]);
+    }
+  });
+
+  it("offers a WFA-only tenant its field and expense reports and nothing else", () => {
+    const ctx = ctxFor({ wfa: true });
+    expect(rightVisible("Reports", "view_field_reports", ctx)).toBe(true);
+    expect(rightVisible("Reports", "view_expense_reports", ctx)).toBe(true);
+    for (const id of ["view_sales_reports", "view_payment_reports", "view_ageing_reports", "view_stock_reports", "view_crm_reports"]) {
+      expect(rightVisible("Reports", id, ctx), id).toBe(false);
+    }
+  });
+
+  it("offers a CRM-only tenant only its lead and deal reports", () => {
+    const ctx = ctxFor({ crm: true });
+    expect(rightVisible("Reports", "view_crm_reports", ctx)).toBe(true);
+    for (const id of ["view_sales_reports", "view_payment_reports", "view_ageing_reports", "view_stock_reports", "view_field_reports", "view_expense_reports"]) {
+      expect(rightVisible("Reports", id, ctx), id).toBe(false);
+    }
+  });
+
+  it("drops a report right when its module is switched off", () => {
+    const ctx = ctxFor({ wfa: true, sfa: true }, { payment: false, stock: false, expense: false });
+    expect(rightVisible("Reports", "view_payment_reports", ctx)).toBe(false);
+    expect(rightVisible("Reports", "view_stock_reports", ctx)).toBe(false);
+    expect(rightVisible("Reports", "view_expense_reports", ctx)).toBe(false);
+    // Order and Ageing have no module toggle, so they stay.
+    expect(rightVisible("Reports", "view_sales_reports", ctx)).toBe(true);
+    expect(rightVisible("Reports", "view_ageing_reports", ctx)).toBe(true);
+  });
+
+  it("keeps Task Reports, Export and Share on every plan", () => {
+    for (const owns of [{ crm: true }, { wfa: true }, { sfa: true }]) {
+      const ctx = ctxFor(owns);
+      for (const id of ["view_task_reports", "export_reports", "share_reports"]) {
+        expect(rightVisible("Reports", id, ctx), id).toBe(true);
+      }
+    }
+  });
+
+  // THE RATCHET: a new report right added without a gate is a new leak on every
+  // plan, and nothing else in the build would notice.
+  it("forces every Reports right to declare its gate", () => {
+    const baseByDesign = new Set(["view_task_reports", "export_reports", "share_reports"]);
+    const undeclared = rightsIn("Reports")
+      .filter((p) => !p.gate && !baseByDesign.has(p.id))
+      .map((p) => p.id);
+    expect(
+      undeclared,
+      `Reports rights with no gate: ${undeclared.join(", ")}. Give each the same ` +
+        `gate as its report's row in ROUTE_GATES, or add it to baseByDesign ` +
+        `above with a reason.`,
+    ).toEqual([]);
+  });
+});

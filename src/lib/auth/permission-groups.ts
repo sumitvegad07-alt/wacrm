@@ -1,26 +1,36 @@
 import { ROUTE_PERMISSION_GROUPS } from "@/lib/route/permissions";
 import { PERMISSIONS } from "@/lib/auth/permissions-registry";
+import type { SurfaceGate } from "@/lib/plans/surface-gates";
 
 /**
  * Single source of truth for the role-editor "Rights" catalogue.
  *
  * Moved out of the roles page so the command palette can index the same rows
  * (and deep-link to them) without maintaining a second copy that drifts. The
- * roles page re-imports `PERMISSION_GROUPS`, `PermGroup` and `PermLine` from
- * here; the palette uses the derived `PERMISSION_INDEX`.
+ * roles page re-imports `PERMISSION_GROUPS` and `PermGroup` from here; the
+ * palette uses the derived `PERMISSION_INDEX`. There used to be a `PermLine`
+ * union here as well, for a per-right plan gate; rights carry a full
+ * `SurfaceGate` now, so there is one gate vocabulary in the app rather than two.
  */
-export type PermLine = "crm" | "sfa" | "wfa" | "fsm";
-
 export type PermGroup = {
   category: string;
-  // A permission may carry its own `line` when it sits inside an otherwise
-  // always-shown group but belongs to a single product line (e.g. the
-  // "Lead & Deal Reports" right inside the shared Reports group). It's hidden
-  // when the account's plan doesn't own that line.
+  // A permission may carry its OWN `gate` when it sits inside an otherwise
+  // always-shown group but belongs to a single product line or module — the
+  // Reports group is the case that matters: it is shown on every plan (every
+  // column of the sheet sells "Reports"), but "Sales & Order Reports",
+  // "Payment Reports", "Ageing / Outstanding Reports" and "Stock Reports" are
+  // all SFA, and "Expense Reports" is WFA with the Expense module on. A WFA
+  // tenant was offered all four Sales rights, and a CRM tenant every one of
+  // them — rights over screens its plan refuses to open. Reported 2026-12-14.
+  //
+  // Section-level gating is RIGHTS_GROUP_GATES in lib/plans/surface-gates.ts;
+  // this is the per-right gate inside a shared section, read by the same
+  // `gatePasses`. Both are asserted by rights-group-gates.test.ts.
+  //
   // `hint` is one line of plain English under the label, for rights whose
   // scope is wider than the label can say — e.g. "Edit routes" also covering
   // the customers on the route. Optional; most rights do not need one.
-  permissions: { id: string; label: string; line?: PermLine; hint?: string }[];
+  permissions: { id: string; label: string; gate?: SurfaceGate; hint?: string }[];
   danger?: boolean;
   note?: string;
 };
@@ -274,10 +284,10 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     // nothing and a CRM-only tenant was offered tracking rights that no screen
     // of theirs can use. See RIGHTS_GROUP_GATES.
     permissions: [
-      { id: PERMISSIONS.MOBILE.VIEW_LOCATION_TRACKING, label: "View Location Dashboard", line: "wfa" },
-      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED, label: "View Live Feed / All Locations", line: "wfa" },
-      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED_MAP, label: "View Map in Live Feed (mobile)", line: "wfa" },
-      { id: PERMISSIONS.FIELD.VIEW_TRACKING_HEALTH, label: "View Tracking Health", line: "wfa" },
+      { id: PERMISSIONS.MOBILE.VIEW_LOCATION_TRACKING, label: "View Location Dashboard", gate: { line: "wfa" } },
+      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED, label: "View Live Feed / All Locations", gate: { line: "wfa" } },
+      { id: PERMISSIONS.FIELD.VIEW_LIVE_FEED_MAP, label: "View Map in Live Feed (mobile)", gate: { line: "wfa" } },
+      { id: PERMISSIONS.FIELD.VIEW_TRACKING_HEALTH, label: "View Tracking Health", gate: { line: "wfa" } },
       { id: PERMISSIONS.FIELD.VIEW_ATTENDANCE, label: "View Attendance" },
       { id: PERMISSIONS.FIELD.EXPORT_ATTENDANCE, label: "Export Attendance" },
       { id: PERMISSIONS.MOBILE.ALLOW_LOGOUT, label: "Allow Mobile Logout" },
@@ -308,14 +318,26 @@ export const PERMISSION_GROUPS: PermGroup[] = [
   {
     category: "Reports",
     permissions: [
-      { id: PERMISSIONS.REPORTS.VIEW_SALES, label: "Sales & Order Reports" },
-      { id: PERMISSIONS.REPORTS.VIEW_PAYMENTS, label: "Payment Reports" },
-      { id: PERMISSIONS.REPORTS.VIEW_AGEING, label: "Ageing / Outstanding Reports" },
-      // Lead & Deal reporting is a CRM-line right — hide it on SFA/WFA-only plans.
-      { id: PERMISSIONS.REPORTS.VIEW_CRM, label: "Lead & Deal Reports", line: "crm" },
-      { id: PERMISSIONS.REPORTS.VIEW_FIELD, label: "Visit / DSR Reports" },
-      { id: PERMISSIONS.REPORTS.VIEW_EXPENSE, label: "Expense Reports" },
-      { id: PERMISSIONS.REPORTS.VIEW_STOCK, label: "Stock Reports" },
+      // Each right follows the report it unlocks, matching that report's row in
+      // ROUTE_GATES exactly — granting a right to a screen the plan will not
+      // open is a promise the product breaks. Only VIEW_CRM was gated, so a WFA
+      // tenant was offered Sales & Order, Payment, Ageing and Stock, and a CRM
+      // tenant those four plus Visit / DSR and Expense. 2026-12-14.
+      // /reports/orders, /reports/sales
+      { id: PERMISSIONS.REPORTS.VIEW_SALES, label: "Sales & Order Reports", gate: { line: "sfa" } },
+      // /reports/payments
+      { id: PERMISSIONS.REPORTS.VIEW_PAYMENTS, label: "Payment Reports", gate: { line: "sfa", configModule: "payment" } },
+      // /reports/ageing
+      { id: PERMISSIONS.REPORTS.VIEW_AGEING, label: "Ageing / Outstanding Reports", gate: { line: "sfa" } },
+      // /reports/leads, /reports/deals
+      { id: PERMISSIONS.REPORTS.VIEW_CRM, label: "Lead & Deal Reports", gate: { line: "crm" } },
+      // /reports/visits, /reports/dsr
+      { id: PERMISSIONS.REPORTS.VIEW_FIELD, label: "Visit / DSR Reports", gate: { line: "wfa" } },
+      // /reports/expenses
+      { id: PERMISSIONS.REPORTS.VIEW_EXPENSE, label: "Expense Reports", gate: { line: "wfa", configModule: "expense" } },
+      // /reports/stock
+      { id: PERMISSIONS.REPORTS.VIEW_STOCK, label: "Stock Reports", gate: { line: "sfa", configModule: "stock" } },
+      // Tasks are a base module on every plan, and so are these three.
       { id: PERMISSIONS.REPORTS.VIEW_TASK, label: "Task Reports" },
       { id: PERMISSIONS.REPORTS.EXPORT, label: "Export any Report" },
       { id: PERMISSIONS.REPORTS.SHARE, label: "Share a Report as PDF" },
@@ -378,9 +400,9 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       { id: PERMISSIONS.MASTERS.DELETE_GEOFENCES, label: "Delete Geofences" },
       // Attendance Locations fence punch-in / punch-out, which only exists on the
       // WFA line — hidden on a CRM-only plan.
-      { id: PERMISSIONS.MASTERS.CREATE_ATTENDANCE_LOCATIONS, label: "Create Attendance Locations", line: "wfa" },
-      { id: PERMISSIONS.MASTERS.EDIT_ATTENDANCE_LOCATIONS, label: "Edit Attendance Locations", line: "wfa" },
-      { id: PERMISSIONS.MASTERS.DELETE_ATTENDANCE_LOCATIONS, label: "Delete Attendance Locations", line: "wfa" },
+      { id: PERMISSIONS.MASTERS.CREATE_ATTENDANCE_LOCATIONS, label: "Create Attendance Locations", gate: { line: "wfa" } },
+      { id: PERMISSIONS.MASTERS.EDIT_ATTENDANCE_LOCATIONS, label: "Edit Attendance Locations", gate: { line: "wfa" } },
+      { id: PERMISSIONS.MASTERS.DELETE_ATTENDANCE_LOCATIONS, label: "Delete Attendance Locations", gate: { line: "wfa" } },
     ]
   },
   {

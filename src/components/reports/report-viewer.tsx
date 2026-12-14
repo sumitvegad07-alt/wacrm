@@ -37,7 +37,7 @@ import { ReportKpiCards } from "./report-kpi-cards";
 import { ReportDefaultViewDialog } from "./report-default-view-dialog";
 import { ActiveFilterSummary } from "./ActiveFilterSummary";
 import { useAuth } from "@/hooks/use-auth";
-import type { GateContext } from "@/lib/plans/surface-gates";
+import { gatePasses, type GateContext } from "@/lib/plans/surface-gates";
 import { allowedMeasureKeys, allowedMeasures, narrowSelection } from "@/lib/reports/measure-gates";
 import { createClient } from "@/lib/supabase/client";
 import { isBuyingStatusEnabled } from "@/lib/customers/buying-status";
@@ -114,7 +114,13 @@ export function ReportViewer({ config }: ReportViewerProps) {
     fetchProductSettings();
   }, [accountId]);
 
-  // Compute visible tabs based on product settings
+  // Compute visible tabs based on product settings and the account's plan.
+  //
+  // `tab.gate` is the plan entitlement, read with the same gatePasses as the
+  // columns below. A tab that GROUPS BY another line's records can only ever be
+  // empty without that line — the Visit report's Lead tab reads `leads`, so a
+  // WFA-only account was given a Lead tab that no query could ever fill. Tabs
+  // are left alone until the plan has loaded, so none flickers away.
   const visibleTabs = useMemo(() => {
     if (!config.tabConfigs) return [];
     return config.tabConfigs.filter(tab => {
@@ -127,9 +133,12 @@ export function ReportViewer({ config }: ReportViewerProps) {
       if (tab.requiresFeature === 'buying_status') {
         return buyingStatusOn;
       }
+      if (tab.gate && moduleSettingsLoaded && !gatePasses(tab.gate, gateCtx)) {
+        return false;
+      }
       return true;
     });
-  }, [config.tabConfigs, productLevelsCount, buyingStatusOn]);
+  }, [config.tabConfigs, productLevelsCount, buyingStatusOn, gateCtx, moduleSettingsLoaded]);
 
   // Active tab key
   // The report's own first tab, not a hardcoded 'customer' — the Lead report has
@@ -218,6 +227,7 @@ export function ReportViewer({ config }: ReportViewerProps) {
       return { ...s, measures: kept, chartMeasure: chartStillShown ? s.chartMeasure : undefined };
     });
   }, [moduleSettingsLoaded, config.measures, gateCtx]);
+
 
   /** The registry module the ACTIVE TAB queries. Almost always the report's own,
    *  but Ageing's product tabs read a different base table (see
@@ -367,6 +377,20 @@ export function ReportViewer({ config }: ReportViewerProps) {
     });
     setPage(1);
   };
+
+  /**
+   * Move off a tab the plan has since hidden — the same three reasons as the
+   * columns above: the opening tab is chosen before the plan is known, and a
+   * saved view or a shared URL can name one. Goes through handleTabChange so
+   * the dimensions and default columns move with it; setting the key alone
+   * would leave the table grouping by a dimension the account cannot query.
+   */
+  useEffect(() => {
+    if (!moduleSettingsLoaded || visibleTabs.length === 0) return;
+    if (visibleTabs.some((t) => t.key === activeTab)) return;
+    handleTabChange(visibleTabs[0].key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleSettingsLoaded, visibleTabs, activeTab]);
 
   const fetchReport = useCallback(async () => {
     // Wait for the saved default view so the first query uses the right layout.

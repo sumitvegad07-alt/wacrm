@@ -24,7 +24,7 @@ import {
   requiresReason,
   type BuyingStatus,
 } from '@/lib/customers/buying-status';
-import { readMappingMode } from '@/lib/customers/mapping';
+import { effectiveMappingMode } from '@/lib/customers/mapping';
 import { ContactForm } from "@/components/contacts/contact-form";
 import { PortalAccessBlock } from "@/components/contacts/portal-access-block";
 import { Timeline } from "@/components/shared/timeline";
@@ -47,7 +47,7 @@ export default function ContactDetailsPage() {
   useMarkRecordSeen("contact", id);
   const router = useRouter();
   const supabase = createClient();
-  const { defaultCurrency, accountId, account, isModuleEnabled, hasPermission, hasFSM, hasCRM, profile } = useAuth();
+  const { defaultCurrency, accountId, account, isModuleEnabled, hasPermission, hasFSM, hasCRM, hasSFA, profile } = useAuth();
   // Setting Buyer / Yet to Buy by hand locks the row, so it is its own right.
   // Releasing that lock stays admin-only, which is why isAdmin is separate.
   const isAdmin = profile?.account_role === 'admin' || profile?.account_role === 'owner';
@@ -56,7 +56,7 @@ export default function ContactDetailsPage() {
   // written until the reason is in, because the database will not accept a
   // blacklist without one.
   // Customer mapping: who supplies this one, and how many it supplies.
-  const mappingMode = readMappingMode(account?.settings);
+  const mappingMode = effectiveMappingMode(account?.settings, hasSFA);
   const [supplier, setSupplier] = useState<{ id: string; label: string } | null>(null);
   const [servesCount, setServesCount] = useState<number | null>(null);
   const [supplierBeat, setSupplierBeat] = useState<string | null>(null);

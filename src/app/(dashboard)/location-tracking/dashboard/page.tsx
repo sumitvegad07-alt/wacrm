@@ -57,7 +57,15 @@ const MapView = dynamic(
 );
 
 export default function LocationDashboardPage() {
-  const { hasPermission, accountId } = useAuth();
+  // `hasSFA` / the expense toggle gate the two blocks of this panel that read
+  // another line's tables. Live Feed is sold in the WFA column ("Live Feed
+  // Dashboard"); orders are not in that column at all, so a WFA or CRM+WFA
+  // tenant was shown Orders and Order Amt tiles that can only ever read zero,
+  // which reads as "your rep sold nothing today" rather than "you did not buy
+  // the Sales line". Reported from the demo film, 2026-12-14.
+  const { hasPermission, accountId, hasSFA, isModuleEnabled } = useAuth();
+  const showOrders = hasSFA;
+  const showExpense = isModuleEnabled('expense');
   const [usersData, setUsersData] = useState<any[]>([]);
   const [pointsData, setPointsData] = useState<any[]>([]);
   const [selectedUser, setSelectedUser] = useState<any>(null);
@@ -303,12 +311,16 @@ export default function LocationDashboardPage() {
       // ORDERS, not quotations. This tile is labelled "Orders" but was counting rows in
       // `quotations`, so a rep who booked real orders all day still read as 0. Also pulls
       // total_amount so the order value can sit beside the count.
-      supabase
-        .from('orders')
-        .select('id, total_amount')
-        .eq('user_id', userId)
-        .gte('created_at', startStr)
-        .lte('created_at', endStr),
+      // Not asked for at all without the Sales line: RLS would return nothing
+      // anyway, and the two tiles it feeds are hidden.
+      showOrders
+        ? supabase
+            .from('orders')
+            .select('id, total_amount')
+            .eq('user_id', userId)
+            .gte('created_at', startStr)
+            .lte('created_at', endStr)
+        : Promise.resolve({ data: [] as any[] }),
       // The column is `assigned_user_id`; `assigned_to` does not exist on tasks, so this
       // request 400'd every time and Activity was permanently 0.
       supabase
@@ -317,7 +329,7 @@ export default function LocationDashboardPage() {
         .eq('assigned_user_id', userId)
         .gte('created_at', startStr)
         .lte('created_at', endStr),
-      profile
+      profile && showExpense
         ? supabase
             .from('expenses')
             .select('amount, status')
@@ -755,8 +767,12 @@ export default function LocationDashboardPage() {
             </div>
           )}
 
+          {/* Four tiles with the Sales line, two without. The grid stays four
+              columns either way and the two survivors widen to span two each,
+              so the strip is never half blank — and no second grid-cols-*
+              declaration is added (npm run lint:ui ratchet). */}
           <div className="border-border mb-4 grid grid-cols-2 gap-2 border-b pb-4 md:grid-cols-4">
-            <div className="text-center">
+            <div className={`text-center ${showOrders ? '' : 'md:col-span-2'}`}>
               <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
                 Visit
               </div>
@@ -764,7 +780,9 @@ export default function LocationDashboardPage() {
                 {selectedUser?.totalVisits ?? 0}
               </div>
             </div>
-            <div className="border-border border-l text-center">
+            <div
+              className={`border-border border-l text-center ${showOrders ? '' : 'md:col-span-2'}`}
+            >
               <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
                 Customers
               </div>
@@ -772,22 +790,26 @@ export default function LocationDashboardPage() {
                 {selectedUser?.totalCustomers ?? 0}
               </div>
             </div>
-            <div className="border-border border-l text-center">
-              <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
-                Orders
-              </div>
-              <div className="text-lg font-bold text-green-600">
-                {selectedUser?.totalOrders ?? 0}
-              </div>
-            </div>
-            <div className="border-border border-l text-center">
-              <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
-                Order Amt
-              </div>
-              <div className="text-sm leading-tight font-bold text-green-600">
-                {formatInr(selectedUser?.orderAmount ?? 0)}
-              </div>
-            </div>
+            {showOrders && (
+              <>
+                <div className="border-border border-l text-center">
+                  <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
+                    Orders
+                  </div>
+                  <div className="text-lg font-bold text-green-600">
+                    {selectedUser?.totalOrders ?? 0}
+                  </div>
+                </div>
+                <div className="border-border border-l text-center">
+                  <div className="text-muted-foreground mb-1 text-[10px] font-semibold uppercase">
+                    Order Amt
+                  </div>
+                  <div className="text-sm leading-tight font-bold text-green-600">
+                    {formatInr(selectedUser?.orderAmount ?? 0)}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="mb-4">
@@ -815,7 +837,9 @@ export default function LocationDashboardPage() {
             </div>
           </div>
 
-          <div className="mb-6">
+          {/* Expense is a WFA module an admin can switch OFF in Organization
+              Settings; with it off there are no expense rows to total. */}
+          <div className={showExpense ? 'mb-6' : 'hidden'}>
             <h4 className="mb-2 flex items-center justify-between text-[11px] font-semibold tracking-wide text-blue-500 uppercase">
               Expense
               <div className="bg-border ml-2 h-px flex-1"></div>

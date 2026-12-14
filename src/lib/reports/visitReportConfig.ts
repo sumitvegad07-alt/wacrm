@@ -21,6 +21,16 @@ import type { ReportDefinition } from './types';
  *
  * Visits are dated by check-in. Registered in migration
  * 20260818090000_visit_and_ageing_report_modules.sql.
+ *
+ * PLAN GATES. `/reports/visits` is gated `line: 'wfa'`, and that is enough for
+ * the report as a whole — but not for the three columns that read ANOTHER
+ * line's table. A productive visit is one that produced an ORDER (SFA), and a
+ * lead visit is a visit against a LEAD (CRM), so a WFA-only tenant was shown
+ * "Productivity 0.00%" as a KPI card — which it always will be, because the
+ * account has no orders to be productive with. It reads as "your field team
+ * achieved nothing", not as "you did not buy the Sales line". Reported from the
+ * demo film, 2026-12-14; same mistake, same cause, as the DSR in 2026-11-17
+ * (see lib/reports/measure-gates.ts).
  */
 
 /** The feedback pivot — identical on every tab, and sums to `# visit`. */
@@ -48,7 +58,7 @@ export const visitReportConfig: ReportDefinition = {
 
   dimensions: [
     { key: 'customer', label: 'Customer', category: 'customer' },
-    { key: 'lead', label: 'Lead', category: 'customer' },
+    { key: 'lead', label: 'Lead', category: 'customer' },  // see the Lead tab's gate
     { key: 'feedback', label: 'Feedback', category: 'customer' },
     { key: 'visit_for', label: 'Visited', category: 'customer' },
     { key: 'user', label: 'User', category: 'user' },
@@ -59,22 +69,29 @@ export const visitReportConfig: ReportDefinition = {
     { key: 'date', label: 'Period', category: 'time' },
   ],
 
+  // Gated by the table each column's SQL reads, exactly as the DSR's are. The
+  // report's own table (site_visits) and `contacts` are base here, since the
+  // route already requires WFA.
   measures: [
     { key: 'visit_count', label: '# visit', type: 'number' },
-    { key: 'productive_visit_count', label: '# productive visit', type: 'number' },
+    // EXISTS(orders) — a visit cannot be productive without the Sales line.
+    { key: 'productive_visit_count', label: '# productive visit', type: 'number', gate: { allLines: ['wfa', 'sfa'] } },
     { key: 'customer_visit_count', label: '# customer visit', type: 'number' },
-    { key: 'lead_visit_count', label: '# lead visit', type: 'number' },
+    // target_type = 'Lead' — leads are CRM.
+    { key: 'lead_visit_count', label: '# lead visit', type: 'number', gate: { allLines: ['wfa', 'crm'] } },
     { key: 'feedback_excellent', label: 'Excellent', type: 'number' },
     { key: 'feedback_good', label: 'Good', type: 'number' },
     { key: 'feedback_average', label: 'Average', type: 'number' },
     { key: 'feedback_poor', label: 'Poor', type: 'number' },
     { key: 'feedback_none', label: 'No Feedback', type: 'number' },
     { key: 'unique_customer_count', label: '# unique customer', type: 'number' },
-    { key: 'unique_lead_count', label: '# unique lead', type: 'number' },
-    { key: 'order_amount', label: 'Order Amount', type: 'currency' },
+    { key: 'unique_lead_count', label: '# unique lead', type: 'number', gate: { allLines: ['wfa', 'crm'] } },
+    { key: 'order_amount', label: 'Order Amount', type: 'currency', gate: { line: 'sfa' } },
     // Computed per group in SQL, never summed — the footer dashes it and the KPI
     // card recomputes it across the whole result set (§5e).
-    { key: 'productivity_ratio', label: 'Productivity %', type: 'percent' },
+    // productive / total: the numerator is orders, so it needs SFA. This is the
+    // "Productivity 0.00%" the demo film showed a WFA tenant.
+    { key: 'productivity_ratio', label: 'Productivity %', type: 'percent', gate: { allLines: ['wfa', 'sfa'] } },
   ],
 
   kpis: ['visit_count', 'productive_visit_count', 'productivity_ratio', 'unique_customer_count'],
@@ -132,6 +149,9 @@ export const visitReportConfig: ReportDefinition = {
       key: 'lead',
       label: 'Lead',
       dimension: 'lead',
+      // The whole tab groups by LEAD, so it is empty without the CRM line —
+      // and an empty tab beside a full one reads as broken.
+      gate: { line: 'crm' },
       // No productivity column: orders are raised against customers, so a lead
       // tab full of zeroes would read as a failure rather than as "not applicable".
       defaultMeasures: ['visit_count', ...FEEDBACK_COLUMNS],

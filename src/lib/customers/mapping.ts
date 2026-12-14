@@ -71,6 +71,29 @@ export function readMappingMode(accountSettings: unknown): MappingMode {
 }
 
 /**
+ * The mapping mode an account may actually ACT on.
+ *
+ * Secondary sales is sold in the SFA column of the founder's sheet
+ * ("Primary / Secondary Sales Management", plan-features.ts), and the whole
+ * purpose of the channel tree is to split an order into primary and secondary
+ * — a WFA- or CRM-only tenant has no orders to split. The settings card that
+ * turns it on was offered to every plan until 2026-12-14, so a tenant without
+ * the SFA line may have a stored mode. Its stored value is left alone (the day
+ * they buy SFA their configuration is still there); every screen that acts on
+ * it reads 'off'.
+ *
+ * Use this, not `readMappingMode`, anywhere a user sees or edits the result.
+ * `readMappingMode` stays the raw reader, for the settings card that has to
+ * render its own stored state and for pure tests.
+ */
+export function effectiveMappingMode(
+  accountSettings: unknown,
+  hasSFA: boolean,
+): MappingMode {
+  return hasSFA ? readMappingMode(accountSettings) : 'off';
+}
+
+/**
  * True when the system owns `contacts.parent_id` for this customer, so the form
  * must show it read-only.
  *

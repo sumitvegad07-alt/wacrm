@@ -863,7 +863,16 @@ export function ModuleSettingsPanel() {
                   two separate settings in two separate screens — the founder:
                   "those 2 settings ... force users to perform two separate
                   tasks for one action". Everything it writes was already saved
-                  atomically by handleSave below, so only the UI moved. */}
+                  atomically by handleSave below, so only the UI moved.
+
+                  SFA only. "Primary / Secondary Sales Management" is in the
+                  sheet's SFA column (plan-features.ts SFA_OWN_FEATURES) and
+                  the whole point of the channel tree is to classify an ORDER
+                  as primary or secondary — a WFA or CRM tenant has no orders
+                  to classify. The card was rendered unconditionally, so a WFA
+                  tenant could switch it on and reach /contacts/mapping.
+                  Reported 2026-12-14. */}
+              {hasSFA && (
               <SecondarySalesSettings
                 enabled={hierarchyEnabled}
                 onEnabledChange={setHierarchyEnabled}
@@ -880,6 +889,7 @@ export function ModuleSettingsPanel() {
                 setup={setupStatus}
                 disabled={!canEditSettings}
               />
+              )}
 
               <DuplicatePreventionSettings
                 productUniqueKey={productUniqueKey}

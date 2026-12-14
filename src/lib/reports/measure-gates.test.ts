@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProductLine } from "@/lib/plans/catalog";
 import type { GateContext } from "@/lib/plans/surface-gates";
 import { dsrReportConfig } from "./dsrReportConfig";
+import { visitReportConfig } from "./visitReportConfig";
 import { allowedMeasureKeys, allowedMeasures } from "./measure-gates";
 
 // The bug: the founder removed CRM from his demo account, keeping SFA, and
@@ -56,7 +57,8 @@ const WFA_ONLY = [
   "total_visits",
   "days_present", // tracking_sessions
   "leave_days",
-  "distance_km",
+  "distance_km", // location_pings, via compute_daily_distance
+  "odometer_km", // tracking_sessions odometer readings
   "expense_claimed", // expenses
   "expense_approved",
   "expense_pending",
@@ -121,9 +123,9 @@ describe("DSR columns follow the plan line", () => {
   // every plan, and nothing else in the build would notice. Adding a column now
   // means either tagging its line or saying here, in writing, why it has none.
   //
-  // Only the DSR needs per-measure gates: every other report has ONE base table
-  // and is gated as a whole route in surface-gates.ts. The DSR is the only
-  // cross-module report in the suite.
+  // Not ONLY the DSR, as this comment used to claim: the Visit report crosses
+  // modules too (see its own describe block below). Every other report has ONE
+  // base table and is gated as a whole route in surface-gates.ts.
   it("forces every DSR column to declare its product line", () => {
     const ungatedByDesign = new Set([
       // `contacts` — customers exist on every plan, so these two never gate.
@@ -148,5 +150,88 @@ describe("DSR columns follow the plan line", () => {
       { key: "b", label: "B", type: "number" as const },
     ];
     expect(allowedMeasures(ungated, ctx({}))).toHaveLength(2);
+  });
+});
+
+// ── Visit report ─────────────────────────────────────────────────────────────
+//
+// The second cross-module report, and it was missed when the DSR was fixed on
+// 2026-11-17 because the note then said the DSR was the only one. A WFA tenant
+// opening Visit Reports was given a "Productivity 0.00%" KPI card — productive
+// visits are visits that produced an ORDER, so on a plan with no Sales line it
+// is 0 by construction, for ever. Reported from the demo film, 2026-12-14.
+//
+// `/reports/visits` is gated `line: 'wfa'`, so WFA is a given inside the report;
+// the gates still name both lines, matching the DSR's vocabulary exactly.
+describe("Visit report columns follow the plan line", () => {
+  const ORDER_COLUMNS = ["productive_visit_count", "order_amount", "productivity_ratio"];
+  const LEAD_COLUMNS = ["lead_visit_count", "unique_lead_count"];
+  const ALWAYS_VISIT = [
+    "visit_count",
+    "customer_visit_count",
+    "feedback_excellent",
+    "feedback_good",
+    "feedback_average",
+    "feedback_poor",
+    "feedback_none",
+    "unique_customer_count",
+  ];
+
+  it("hides every order column from a WFA-only account", () => {
+    const keys = allowedMeasureKeys(visitReportConfig.measures, ctx({ wfa: true }));
+    for (const key of ORDER_COLUMNS) expect(keys.has(key)).toBe(false);
+  });
+
+  it("hides every lead column from a WFA-only account", () => {
+    const keys = allowedMeasureKeys(visitReportConfig.measures, ctx({ wfa: true }));
+    for (const key of LEAD_COLUMNS) expect(keys.has(key)).toBe(false);
+  });
+
+  it("keeps the KPI row non-empty for a WFA-only account", () => {
+    // Three of the four default KPI cards read orders. What is left must still
+    // be something, or the card row vanishes from the screen entirely.
+    const keys = allowedMeasureKeys(visitReportConfig.measures, ctx({ wfa: true }));
+    const kpis = visitReportConfig.kpis.filter((k) => keys.has(k));
+    expect(kpis).toContain("visit_count");
+    expect(kpis).not.toContain("productivity_ratio");
+  });
+
+  it("keeps visit and feedback columns on a WFA-only account", () => {
+    const keys = allowedMeasureKeys(visitReportConfig.measures, ctx({ wfa: true }));
+    for (const key of ALWAYS_VISIT) expect(keys.has(key)).toBe(true);
+  });
+
+  it("gives an SFA account its productivity columns back", () => {
+    // SFA includes WFA (PLAN_LINES.SFA), which is how the report opens at all.
+    const keys = allowedMeasureKeys(visitReportConfig.measures, ctx({ wfa: true, sfa: true }));
+    for (const key of ORDER_COLUMNS) expect(keys.has(key)).toBe(true);
+    for (const key of LEAD_COLUMNS) expect(keys.has(key)).toBe(false);
+  });
+
+  it("drops nothing on CRM + SFA", () => {
+    const all = ctx({ crm: true, wfa: true, sfa: true });
+    expect(allowedMeasures(visitReportConfig.measures, all)).toHaveLength(
+      visitReportConfig.measures.length,
+    );
+  });
+
+  it("hides the Lead tab without the CRM line", () => {
+    const lead = visitReportConfig.tabConfigs?.find((t) => t.key === "lead");
+    expect(lead?.gate).toEqual({ line: "crm" });
+  });
+
+  // THE RATCHET, as for the DSR: a new Visit column with no gate is a new leak.
+  it("forces every Visit column that reads another module to declare its line", () => {
+    const ungatedByDesign = new Set([...ALWAYS_VISIT]);
+    const undeclared = visitReportConfig.measures
+      .filter((m) => !m.gate && !ungatedByDesign.has(m.key))
+      .map((m) => m.key);
+    expect(
+      undeclared,
+      `Visit columns with no plan line: ${undeclared.join(", ")}. A column over ` +
+        `site_visits, contacts or the feedback pivot is base here (the route ` +
+        `already requires WFA) and belongs in ungatedByDesign; one that reads ` +
+        `orders or leads needs a gate.`,
+    ).toEqual([]);
   });
 });

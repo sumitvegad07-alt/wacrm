@@ -78,7 +78,7 @@ import {
   isBuyingStatusEnabled,
   normalizeBuyingStatus,
 } from '@/lib/customers/buying-status';
-import { readMappingMode, readSetupStatus } from '@/lib/customers/mapping';
+import { effectiveMappingMode, readSetupStatus } from '@/lib/customers/mapping';
 
 interface ContactWithData extends Contact {
   tags?: Tag[];
@@ -104,7 +104,7 @@ export default function ContactsPage() {
   // is already right rather than starting from "nobody has ever bought".
   const buyingStatusOn = isBuyingStatusEnabled(account?.settings);
   // off | manual | beat. Decides whether the Supplied By column exists at all.
-  const mappingMode = readMappingMode(account?.settings);
+  const mappingMode = effectiveMappingMode(account?.settings, hasSFA);
   const territoryEnabled = isModuleEnabled('territory');
 
   const [hierarchy, setHierarchy] = useState<{ enabled: boolean; levels: { position: number; name: string; color?: string }[] }>({ enabled: false, levels: [] });

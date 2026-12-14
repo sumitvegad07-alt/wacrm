@@ -22,7 +22,6 @@ import {
   PERMISSION_GROUPS,
   DEFAULT_ON_PERMISSIONS,
   type PermGroup,
-  type PermLine,
 } from "@/lib/auth/permission-groups";
 import {
   RIGHTS_GROUP_GATES,
@@ -97,15 +96,13 @@ export default function RolesPage() {
     // it rather than hiding rights an admin may already depend on.
     const sectionOk = (cat: string) =>
       gatePasses(RIGHTS_GROUP_GATES[cat] ?? {}, ctx);
-    const permLineOk = (line?: PermLine) => {
-      if (!line) return true;
-      return owns[line];
-    };
     const shown = PERMISSION_GROUPS
       .filter((g) => sectionOk(g.category))
-      // Drop individual rights whose own line the plan doesn't own (e.g. the
-      // CRM "Lead & Deal Reports" right inside the shared Reports group).
-      .map((g) => ({ ...g, permissions: g.permissions.filter((p) => permLineOk(p.line)) }))
+      // Drop individual rights whose own gate the plan does not pass — the
+      // Reports group is shown on every plan, but "Sales & Order Reports" is
+      // SFA, "Expense Reports" is WFA with the Expense module on, and so on.
+      // The same gatePasses as the section gate above: one vocabulary.
+      .map((g) => ({ ...g, permissions: g.permissions.filter((p) => gatePasses(p.gate, ctx)) }))
       .filter((g) => g.permissions.length > 0);
     const top = shown.filter((g) => g.category === "Login Access");
     const rest = shown.filter((g) => g.category !== "Login Access");
