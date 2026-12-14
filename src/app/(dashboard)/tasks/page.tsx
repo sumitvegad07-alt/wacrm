@@ -65,7 +65,8 @@ import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
 import type { ServerTableQuery } from '@/lib/table/server-query';
-import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters } from '@/lib/table/apply-filters';
+import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters, isEmptyFilterValue } from '@/lib/table/apply-filters';
+import { taskRowLabel, taskRowLinks } from '@/lib/tasks/row-display';
 import { RowActions } from '@/components/ui/data-table/row-actions';
 import { ColumnDef, FilterState } from '@/components/ui/data-table/data-table-types';
 import { getVisibleTableColumns, matchesSearchableCustomFields } from '@/lib/custom-fields';
@@ -155,13 +156,18 @@ export default function TasksPage() {
       let q = sb
         .from('tasks')
         .select(
-          '*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at), contact:contacts!tasks_contact_id_fkey(company, name, phone), deal:deals!tasks_deal_id_fkey(title)',
+          '*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at), contact:contacts!tasks_contact_id_fkey(id, company, name, phone), deal:deals!tasks_deal_id_fkey(id, title), lead:leads(id, name)',
           { count: 'exact' },
         );
 
       if (search) q = q.ilike('search_text', `%${search.toLowerCase()}%`);
 
-      q = applyTextFilter(q, 'title', filters.title);
+      // The form saves the typed text to `description` (see components/tasks/task-form.tsx),
+      // while seeded and older rows carry `title`. Filter both or half the table is unfindable.
+      if (!isEmptyFilterValue(filters.title)) {
+        const needle = String(filters.title).replace(/[%,()]/g, ' ');
+        q = q.or(`title.ilike.%${needle}%,description.ilike.%${needle}%`);
+      }
       q = applyInFilter(q, 'status', filters.status);
       q = applyInFilter(q, 'priority', filters.priority);
       q = applyInFilter(q, 'assignee_name', filters.assignee);
@@ -388,7 +394,7 @@ export default function TasksPage() {
             <CheckSquare className="size-3.5" />
           </button>
           <span className={`font-medium ${task.status === 'Completed' ? 'line-through opacity-50' : ''}`}>
-            {task.title}
+            {taskRowLabel(task)}
           </span>
         </div>
       )
@@ -441,21 +447,19 @@ export default function TasksPage() {
       id: "linked_to",
       label: "Linked To",
       type: "text",
-      render: (task) => (
-        <div className="flex flex-col gap-1">
-          {task.contact && (
-            <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border w-fit">
-              Contact: {customerName(task.contact, task.contact.phone)}
-            </span>
-          )}
-          {task.deal && (
-            <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border w-fit">
-              Deal: {task.deal.title}
-            </span>
-          )}
-          {!task.contact && !task.deal && <span className="text-muted-foreground text-xs">-</span>}
-        </div>
-      )
+      render: (task) => {
+        const links = taskRowLinks(task, (c) => customerName(c, c.phone ?? 'Customer'));
+        if (links.length === 0) return <span className="text-muted-foreground text-xs">-</span>;
+        return (
+          <div className="flex flex-col gap-1">
+            {links.map((link) => (
+              <span key={`${link.kind}-${link.href}`} className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border w-fit">
+                {link.kind === 'contact' ? 'Contact' : link.kind === 'deal' ? 'Deal' : 'Lead'}: {link.label}
+              </span>
+            ))}
+          </div>
+        );
+      }
     },
     {
       id: "record_status",

@@ -27,6 +27,7 @@ import { assigneeLabel, myStatus, progressLabel } from "@/lib/tasks/assignees";
 import { customerName } from "@/lib/names/party-name";
 import { Link } from "@/components/ui/link";
 import { PageLayout, PageHeader, useConfirm} from "@/components/shared";
+import { taskRowLabel } from '@/lib/tasks/row-display';
 
 // Extend Task type for this component to include joined relations
 type FollowUpTask = Task & {
@@ -290,7 +291,7 @@ export default function FollowUpsPage() {
               isNote && "whitespace-pre-wrap"
             )}>
               {task.activity_type && !isNote && <span className="font-semibold text-muted-foreground mr-2">{task.activity_type}:</span>}
-              {task.description || task.title || "No description provided"}
+              {taskRowLabel(task)}
             </p>
             
             <div className="flex items-center gap-2 ml-4 shrink-0">
