@@ -17,6 +17,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { RowActions } from '@/components/ui/data-table/row-actions';
 import { ColumnDef, FilterState } from '@/components/ui/data-table/data-table-types';
@@ -176,7 +177,7 @@ export default function OrdersPage() {
    * triggers, so all of that is one indexed query.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       // Directional data-scoping (app-level; RLS is the real boundary).
       let q = scope.apply(
         sb
@@ -185,7 +186,7 @@ export default function OrdersPage() {
             // Portal-origin column is selected only with the DMS add-on, so an
             // account without it sends the exact query it always did.
             `id, created_at, order_number, date, total_amount, status, classification, user_id, contact_id, lead_id, customer_name, salesman_name${hasDMS ? ', placed_by_portal_contact_id' : ''}, order_items(count)`,
-            { count: 'exact' },
+            countOption(count),
           )
           .eq('account_id', accountId!),
         'user_id',

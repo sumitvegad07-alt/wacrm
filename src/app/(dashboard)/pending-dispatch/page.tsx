@@ -11,6 +11,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyDateFilter, applyInFilter, applyTextFilter } from '@/lib/table/apply-filters';
 import { ColumnDef, FilterState } from '@/components/ui/data-table/data-table-types';
@@ -54,12 +55,12 @@ export default function PendingDispatchPage() {
    * 20261012100000), so this no longer embeds contacts or leads.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from('orders')
         .select(
           'id, order_number, date, status, customer_name, order_items(quantity), order_dispatches(dispatch_items(quantity))',
-          { count: 'exact' },
+          countOption(count),
         )
         .eq('account_id', accountId!)
         .in('status', ['Approved', 'Part Dispatch']);

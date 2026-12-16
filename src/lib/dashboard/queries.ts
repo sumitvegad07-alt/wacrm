@@ -326,7 +326,7 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
   const [msgs, contacts, deals, broadcasts, autoLogs] = await Promise.all([
     db
       .from('messages')
-      .select('id, content_text, sender_type, created_at, conversation_id, conversations(contact_id, contacts(name, phone))')
+      .select('id, content_text, sender_type, created_at, conversation_id, conversations(contact_id, contacts(company, name, phone))')
       .eq('sender_type', 'customer')
       .order('created_at', { ascending: false })
       .limit(10),
@@ -347,7 +347,7 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
       .limit(5),
     db
       .from('automation_logs')
-      .select('id, trigger_event, status, created_at, automation:automations(name), contact:contacts(name, phone)')
+      .select('id, trigger_event, status, created_at, automation:automations(name), contact:contacts(company, name, phone)')
       .order('created_at', { ascending: false })
       .limit(10),
   ])
@@ -362,13 +362,14 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
     created_at: string
     conversation_id: string
     conversations:
-      | { contact_id: string | null; contacts: { name: string | null; phone: string }[] | { name: string | null; phone: string } | null }[]
-      | { contact_id: string | null; contacts: { name: string | null; phone: string }[] | { name: string | null; phone: string } | null }
+      | { contact_id: string | null; contacts: { company: string | null; name: string | null; phone: string }[] | { company: string | null; name: string | null; phone: string } | null }[]
+      | { contact_id: string | null; contacts: { company: string | null; name: string | null; phone: string }[] | { company: string | null; name: string | null; phone: string } | null }
       | null
   }>) {
     const conv = Array.isArray(m.conversations) ? m.conversations[0] : m.conversations
     const contact = Array.isArray(conv?.contacts) ? conv?.contacts[0] : conv?.contacts
-    const who = contact?.name || contact?.phone || 'Unknown'
+    // The customer IS the business — see src/lib/names/party-name.ts.
+    const who = contact?.company || contact?.name || contact?.phone || 'Unknown'
     items.push({
       id: `msg-${m.id}`,
       kind: 'message',
@@ -432,11 +433,12 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
     status: string
     created_at: string
     automation: { name: string }[] | { name: string } | null
-    contact: { name: string | null; phone: string }[] | { name: string | null; phone: string } | null
+    contact: { company: string | null; name: string | null; phone: string }[] | { company: string | null; name: string | null; phone: string } | null
   }>) {
     const automation = Array.isArray(l.automation) ? l.automation[0] : l.automation
     const contact = Array.isArray(l.contact) ? l.contact[0] : l.contact
-    const who = contact?.name || contact?.phone || 'a contact'
+    // The customer IS the business — see src/lib/names/party-name.ts.
+    const who = contact?.company || contact?.name || contact?.phone || 'a contact'
     const autoName = automation?.name || 'Automation'
     items.push({
       id: `auto-${l.id}`,

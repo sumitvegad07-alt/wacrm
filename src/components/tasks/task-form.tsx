@@ -724,7 +724,7 @@ export function TaskForm({
                         onChange={setContactId}
                         placeholder="Select Customer..."
                         searchPlaceholder="Search contacts..."
-                        options={contacts.map((c) => ({ value: c.id, label: c.name || c.phone }))}
+                        options={contacts.map((c) => ({ value: c.id, label: customerName(c, c.phone || 'Unnamed Customer') }))}
                         className="h-10 bg-background"
                       />
                     )}

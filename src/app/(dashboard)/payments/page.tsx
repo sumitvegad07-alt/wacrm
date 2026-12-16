@@ -15,6 +15,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters } from '@/lib/table/apply-filters';
 import { RowActions } from '@/components/ui/data-table/row-actions';
@@ -118,10 +119,10 @@ export default function PaymentsPage() {
    * table for the whole account.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from('payments')
-        .select('*', { count: 'exact' })
+        .select('*', countOption(count))
         .eq('account_id', accountId!);
 
       if (search) q = q.ilike('search_text', `%${search.toLowerCase()}%`);

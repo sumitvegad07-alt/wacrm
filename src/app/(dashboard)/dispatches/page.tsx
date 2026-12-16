@@ -13,6 +13,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters } from '@/lib/table/apply-filters';
 import { ColumnDef, FilterState } from '@/components/ui/data-table/data-table-types';
@@ -79,12 +80,12 @@ export default function DispatchesPage() {
    * the whole account.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from('order_dispatches')
         .select(
           'id, dispatch_number, dispatched_at, invoice_no, order_number, customer_name, custom_values, dispatch_items(quantity, order_item:order_items(price))',
-          { count: 'exact' },
+          countOption(count),
         )
         .eq('account_id', accountId!);
 

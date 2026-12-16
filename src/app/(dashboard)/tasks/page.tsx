@@ -64,6 +64,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters, isEmptyFilterValue } from '@/lib/table/apply-filters';
 import { taskRowLabel, taskRowLinks } from '@/lib/tasks/row-display';
@@ -152,12 +153,12 @@ export default function TasksPage() {
    * filters hit real columns and the embeds are only for display.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from('tasks')
         .select(
           '*, assignee:profiles!tasks_assigned_user_id_fkey(full_name, email), assignees:task_assignees(id, task_id, profile_id, status, completed_at, created_at), contact:contacts!tasks_contact_id_fkey(id, company, name, phone), deal:deals!tasks_deal_id_fkey(id, title), lead:leads(id, name)',
-          { count: 'exact' },
+          countOption(count),
         );
 
       if (search) q = q.ilike('search_text', `%${search.toLowerCase()}%`);

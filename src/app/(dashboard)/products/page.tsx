@@ -40,6 +40,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters, applyRangeFilter } from '@/lib/table/apply-filters';
 import { RowActions } from '@/components/ui/data-table/row-actions';
@@ -112,10 +113,10 @@ export default function ProductsPage() {
    * 20261012130000), so no embeds and no whole-table custom-value fetch.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from('products')
-        .select('*, unit_rel:product_units(name, short_name)', { count: 'exact' });
+        .select('*, unit_rel:product_units(name, short_name)', countOption(count));
 
       if (search) q = q.ilike('search_text', `%${search.toLowerCase()}%`);
 

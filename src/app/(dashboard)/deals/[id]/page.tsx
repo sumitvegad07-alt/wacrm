@@ -41,6 +41,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+import { customerName, leadName } from "@/lib/names/party-name";
 const LOST_REASONS = [
   "Budget constraints",
   "Chose competitor",
@@ -449,12 +450,12 @@ export default function DealDetailsPage() {
               )}
               {deal.contact && (
                 <Link href={`/contacts/${deal.contact_id}`} className="flex items-center gap-1 hover:underline text-foreground">
-                  <Briefcase className="size-3.5" /> {(deal.contact as any).name || (deal.contact as any).phone}
+                  <Briefcase className="size-3.5" /> {customerName(deal.contact as any, (deal.contact as any).phone || "Customer")}
                 </Link>
               )}
               {lead && (
                 <Link href={`/leads`} className="flex items-center gap-1 hover:underline text-foreground">
-                  <Briefcase className="size-3.5" /> Lead: {lead.name}
+                  <Briefcase className="size-3.5" /> Lead: {leadName(lead, "Lead")}
                 </Link>
               )}
         </>
@@ -632,11 +633,11 @@ export default function DealDetailsPage() {
               <DetailItem label="Deal For">
                 {(deal as any).deal_for === "lead" ? (
                   <Badge variant="outline" className="bg-blue-500/10 text-blue-600 border-blue-500/20">
-                    Lead: {lead?.name || "Selected Lead"}
+                    Lead: {leadName(lead, "Selected Lead")}
                   </Badge>
                 ) : (
                   <Badge variant="outline" className="bg-purple-500/10 text-purple-600 border-purple-500/20">
-                    Customer: {(deal.contact as any)?.name || (deal.contact as any)?.phone || "Customer"}
+                    Customer: {customerName(deal.contact as any, (deal.contact as any)?.phone || "Customer")}
                   </Badge>
                 )}
               </DetailItem>

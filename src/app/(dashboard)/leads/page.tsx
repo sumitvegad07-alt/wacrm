@@ -36,6 +36,7 @@ import { DataTable } from "@/components/ui/data-table/data-table";
 import { useTableView } from "@/hooks/use-table-view";
 import { useServerTable } from "@/hooks/use-server-table";
 import { fetchAllPages } from "@/lib/table/export-all-pages";
+import { countOption } from "@/lib/table/server-query";
 import type { ServerTableQuery } from "@/lib/table/server-query";
 import { applyArrayOverlapFilter, applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyInWithFallbackFilter, applyTextFilter, applyExtraColumnFilters } from "@/lib/table/apply-filters";
 import { RowActions } from "@/components/ui/data-table/row-actions";
@@ -136,10 +137,10 @@ export default function LeadsPage() {
    * `cf_*` values the custom columns render and filter on.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       let q = sb
         .from("leads")
-        .select("*", { count: "exact" })
+        .select("*", countOption(count))
         .eq("account_id", account!.id);
 
       if (search) q = q.ilike("search_text", `%${search.toLowerCase()}%`);

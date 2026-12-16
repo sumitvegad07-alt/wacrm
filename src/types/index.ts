@@ -936,6 +936,10 @@ export interface Expense {
   travel_km?: number | null;
   odometer_start?: number | null;
   odometer_end?: number | null;
+  /** Photo of the dial at the start reading, on a manual per-km claim (migration 20261215140000). */
+  odometer_start_photo_url?: string | null;
+  /** Photo of the dial at the end reading. Two readings decide the claim, so two dials evidence it. */
+  odometer_end_photo_url?: string | null;
   rate_per_km?: number | null;
   proof_file?: string | null;
   remarks?: string | null;

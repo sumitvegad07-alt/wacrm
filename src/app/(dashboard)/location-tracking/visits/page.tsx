@@ -13,6 +13,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters } from '@/lib/table/apply-filters';
 import { ColumnDef, FilterState } from '@/components/ui/data-table/data-table-types';
@@ -63,7 +64,7 @@ export default function CustomerVisitsPage() {
    * columns on the row now (migration 20261012110000).
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       // Directional data-scoping (app-level; RLS is the real boundary).
       let q = scope.apply(
         sb
@@ -77,7 +78,7 @@ export default function CustomerVisitsPage() {
              check_in_distance_m, check_out_distance_m,
              customer_name, visited_by_name,
              contacts ( name, company, area, city, latitude, longitude )`,
-            { count: 'exact' },
+            countOption(count),
           ),
         'user_id',
       );

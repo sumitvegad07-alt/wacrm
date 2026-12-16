@@ -27,6 +27,7 @@ import { DataTable } from "@/components/ui/data-table/data-table";
 import { useTableView } from "@/hooks/use-table-view";
 import { useServerTable } from "@/hooks/use-server-table";
 import { fetchAllPages } from "@/lib/table/export-all-pages";
+import { countOption } from "@/lib/table/server-query";
 import type { ServerTableQuery } from "@/lib/table/server-query";
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters, applyRangeFilter } from "@/lib/table/apply-filters";
 import { RowActions } from "@/components/ui/data-table/row-actions";
@@ -91,13 +92,13 @@ export default function ExpensesPage() {
    * only because the table renders other fields off them.
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       // Directional data-scoping on employee_id (a profiles.id). RLS remains
       // the real boundary - see useDataScope.
       let q = scope.apply(
         sb
           .from("expenses")
-          .select("*, expense_type:expense_types(*), employee:profiles!expenses_employee_id_fkey(*)", { count: "exact" })
+          .select("*, expense_type:expense_types(*), employee:profiles!expenses_employee_id_fkey(*)", countOption(count))
           .eq("account_id", accountId!),
         "employee_id",
         "profile",

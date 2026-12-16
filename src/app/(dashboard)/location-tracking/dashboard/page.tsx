@@ -26,6 +26,7 @@ import { PageLoader } from '@/components/shared';
 import { ScreenAccessDenied } from '@/components/location-tracking/screen-access-denied';
 import { customerName } from '@/lib/names/party-name';
 
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';
 /** Colour for a visit's feedback verdict, so a bad call stands out when scanning the day. */
 function feedbackTone(type: string): string {
   const t = type.toLowerCase();
@@ -55,6 +56,22 @@ const MapView = dynamic(
     ),
   }
 );
+
+/**
+ * The columns of `location_pings` this screen reads. Named rather than `any`
+ * because the paged fetch below hands the rows straight to the battery tile,
+ * the route line and the distance sum, and a wrong column name there shows up
+ * as a quietly blank reading rather than as an error.
+ */
+type PingRow = {
+  lat: number;
+  lng: number;
+  battery_pct: number | null;
+  recorded_at: string;
+  source: string | null;
+  is_mocked?: boolean | null;
+  accuracy_m?: number | null;
+};
 
 export default function LocationDashboardPage() {
   // `hasSFA` / the expense toggle gate the two blocks of this panel that read
@@ -202,7 +219,11 @@ export default function LocationDashboardPage() {
                 minute: '2-digit',
               })
             : null,
-          battery: 0,
+          // NOT 0. This is the value before any ping has been read, and the
+          // panel rendered it as "0% Battery" beside a rep who was plainly
+          // still sending — the founder's "kai baar (0) dikhta he". Null means
+          // "not known yet" and prints as a dash.
+          battery: null,
           distance: 0,
           totalVisits: 0,
           totalCustomers: 0,
@@ -285,13 +306,22 @@ export default function LocationDashboardPage() {
     const startStr = rangeStart.toISOString();
     const endStr = rangeEnd.toISOString();
 
-    const { data: pings } = await supabase
-      .from('location_pings')
-      .select('*')
-      .eq('user_id', userId)
-      .gte('recorded_at', startStr)
-      .lte('recorded_at', endStr)
-      .order('recorded_at', { ascending: true });
+    // PAGED, not one request. A rep tracked every fifteen seconds produces
+    // ~2,900 pings in a shift and PostgREST caps a request at 1,000 — silently.
+    // The page then read `pings[pings.length - 1]` as "where they are now", so
+    // the battery level, the address, the end of the route line and the day's
+    // distance were all computed from the first four hours of the day and
+    // looked stale rather than missing. See lib/supabase/fetch-all-rows.
+    const { rows: pings } = await fetchAllRows<PingRow>((from_, to_) =>
+      supabase
+        .from('location_pings')
+        .select('*')
+        .eq('user_id', userId)
+        .gte('recorded_at', startStr)
+        .lte('recorded_at', endStr)
+        .order('recorded_at', { ascending: true })
+        .range(from_, to_),
+    );
 
     const { data: visits } = await supabase
       .from('site_visits')
@@ -435,12 +465,13 @@ export default function LocationDashboardPage() {
       // Update battery for selected user
       if (pings.length > 0) {
         const lastPing = pings[pings.length - 1];
-        if (lastPing.battery_pct != null) {
-          setSelectedUser((prev: any) => ({
-            ...prev,
-            battery: lastPing.battery_pct,
-          }));
-        }
+        // Set it either way. Keeping the previous value when the newest ping
+        // carries no level is how a reading from hours ago stays on screen
+        // labelled as current; `null` prints as a dash, which is the truth.
+        setSelectedUser((prev: any) => ({
+          ...prev,
+          battery: lastPing.battery_pct ?? null,
+        }));
         // Fetch address for last known location
         reverseGeocodeWithCache(lastPing.lat, lastPing.lng).then((result) => {
           if (result && isCurrent()) setUserAddress(result.shortAddress);
@@ -734,7 +765,9 @@ export default function LocationDashboardPage() {
                       {selectedUser.status === 'active' ? 'Active' : 'Offline'}
                     </span>
                     <span>•</span>
-                    <span>{selectedUser.battery}% Battery</span>
+                    <span>
+                      {selectedUser.battery == null ? '— Battery' : `${selectedUser.battery}% Battery`}
+                    </span>
                   </div>
                 )}
               </div>

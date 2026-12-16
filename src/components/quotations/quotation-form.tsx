@@ -24,6 +24,7 @@ import { CustomFieldInput } from '@/components/ui/custom-field-input';
 import { CustomFieldsSectionRenderer } from '@/components/custom-fields/custom-fields-section-renderer';
 import { validateRequiredCustomFields, ensureDefaultSectionsAndFields } from '@/lib/custom-fields';
 import { logQuotationActivity } from '@/lib/quotations';
+import { customerName } from "@/lib/names/party-name";
 import {
   Dialog,
   DialogContent,
@@ -98,7 +99,7 @@ export function QuotationForm({
         { data: templatesData },
         { data: fieldsData }
       ] = await Promise.all([
-        supabase.from('contacts').select('id, name').order('name'),
+        supabase.from('contacts').select('id, company, name').order('company'),
         supabase.from('leads').select('id, name').order('name'),
         supabase.from('products').select('id, name, sku, price').eq('active', true).order('name'),
         supabase.from('quotation_terms_templates').select('*').order('title'),
@@ -474,7 +475,8 @@ export function QuotationForm({
               emptyMessage="No customers found."
               options={contacts.map((c) => ({
                 value: c.id,
-                label: c.name,
+                // The BUSINESS, not the person who answers its phone.
+                label: customerName(c, 'Unnamed Customer'),
               }))}
             />
           ) : (

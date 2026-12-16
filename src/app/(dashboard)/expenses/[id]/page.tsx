@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { ExpenseForm } from "@/components/expenses/expense-form";
 import { Timeline } from "@/components/shared/timeline";
-import { ConfirmDialog } from "@/components/shared";
+import { ConfirmDialog, DetailGrid } from "@/components/shared";
 import { getApproverProfile } from "@/lib/reporting/api";
 import { format } from "date-fns";
 
@@ -460,6 +460,42 @@ export default function ExpenseDetailPage({ params }: { params: Promise<{ id: st
                <div className="mt-4">
                  <p className="text-xs text-red-500 font-medium uppercase mb-1">Rejection Reason</p>
                  <p className="text-sm bg-red-500/10 text-red-700 p-3 rounded-md border border-red-500/20">{expense.rejection_reason}</p>
+               </div>
+             )}
+
+             {/* The two dial photos, when the rep typed the readings in by hand.
+                 A per-km claim is decided by Start and End, so the approver
+                 needs to see both dials — the single Proof Attachment below
+                 can only ever show one of them. The GPS-tracked path has
+                 carried two photos since migration 062; this is the manual
+                 path catching up (migration 20261215140000). */}
+             {(expense.odometer_start_photo_url || expense.odometer_end_photo_url) && (
+               <div className="mt-4 pt-4 border-t border-border">
+                 <p className="text-xs text-muted-foreground font-medium uppercase mb-2">Odometer Photos</p>
+                 <DetailGrid cols={2}>
+                   {([
+                     ["Start", expense.odometer_start, expense.odometer_start_photo_url],
+                     ["End", expense.odometer_end, expense.odometer_end_photo_url],
+                   ] as const).map(([label, reading, url]) => (
+                     <div key={label}>
+                       <p className="text-xs text-muted-foreground mb-1">
+                         {label} KM{reading != null ? ` — ${reading}` : ""}
+                       </p>
+                       {url ? (
+                         <a href={url as string} target="_blank" rel="noreferrer">
+                           {/* eslint-disable-next-line @next/next/no-img-element */}
+                           <img
+                             src={url as string}
+                             alt={`Odometer at the ${label.toLowerCase()} reading`}
+                             className="h-28 w-full rounded-md border border-border object-cover"
+                           />
+                         </a>
+                       ) : (
+                         <p className="text-sm text-muted-foreground italic">No photo</p>
+                       )}
+                     </div>
+                   ))}
+                 </DetailGrid>
                </div>
              )}
 

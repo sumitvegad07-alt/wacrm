@@ -97,6 +97,33 @@ export function useServerTable<T>({
   /** Re-run the current query — call after a save or delete on this screen. */
   const reload = useCallback(() => setReloadToken((n) => n + 1), []);
 
+  /**
+   * COUNT ONLY WHEN THE ANSWER CAN HAVE CHANGED.
+   *
+   * Founder, 2026-12-15: "Customer visit table takes lot of load... any module
+   * [with] a lot of data takes too much load."
+   *
+   * An exact count makes PostgREST walk every row that matches the filter, in
+   * the same statement that fetches the twenty on screen. So the request's cost
+   * tracked the size of the whole table rather than the size of the page, and
+   * it was paid again on every page turn — even though paging from 1 to 2
+   * cannot change how many rows match.
+   *
+   * The count is therefore requested on the first query of a given search +
+   * filter + scope, and the answer is kept for every page after it. Anything
+   * that CAN change the total — a new search, a filter, a changed scope, an
+   * explicit reload after a save or delete — counts again.
+   *
+   * The screen itself is unaffected: `total` keeps the same value either way,
+   * so the pager and "showing x of y" read exactly as before. This is the other
+   * half of the fix; the first half is the (account_id, sort DESC) indexes in
+   * migration 20261215150000, without which the database sorted the entire
+   * account to hand back twenty rows.
+   */
+  const countedKey = useRef<string | null>(null);
+  const countKey = JSON.stringify([debouncedSearch, filterKey, reloadToken, deps]);
+  const needsCount = countedKey.current !== countKey;
+
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -115,16 +142,24 @@ export function useServerTable<T>({
           filters: filterState ?? {},
           from,
           to,
+          count: needsCount ? "exact" : undefined,
         });
         if (cancelled || id !== requestId.current) return;
         if (res.error) {
           setError(res.error.message);
           setRows([]);
           setTotal(0);
+          // A failed query proves nothing about the total, so the next one
+          // must ask again rather than trusting a count from before it.
+          countedKey.current = null;
         } else {
           setError(null);
           setRows(res.data ?? []);
-          setTotal(res.count ?? 0);
+          if (needsCount) {
+            setTotal(res.count ?? 0);
+            countedKey.current = countKey;
+          }
+          // else: same filter, different page — the previous total still holds.
         }
       } catch (err) {
         if (cancelled || id !== requestId.current) return;
@@ -141,6 +176,8 @@ export function useServerTable<T>({
       cancelled = true;
     };
     // filterState is covered by filterKey; buildQuery is held in a ref on purpose.
+    // `needsCount` is derived from the dependencies already listed; adding it
+    // would re-run the effect the moment the count lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, page, pageSize, debouncedSearch, filterKey, reloadToken, ...deps]);
 

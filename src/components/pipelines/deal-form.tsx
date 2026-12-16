@@ -57,6 +57,7 @@ import {
 import { TaskListEmbedded } from "@/components/tasks/task-list-embedded";
 import { logModuleActivity } from "@/lib/activities";
 
+import { customerName } from "@/lib/names/party-name";
 interface DealFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -452,7 +453,7 @@ export function DealForm({
                   emptyMessage="No contacts found."
                   options={contacts.map((c) => ({
                     value: c.id,
-                    label: c.name || c.phone,
+                    label: customerName(c, c.phone || 'Unnamed Customer'),
                   }))}
                 />
 

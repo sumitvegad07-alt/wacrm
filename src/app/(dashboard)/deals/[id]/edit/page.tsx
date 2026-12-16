@@ -16,6 +16,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { FormPageShell, FormActions, FormSection, EntityTypeToggle } from "@/components/shared";
 
+import { customerName } from "@/lib/names/party-name";
 export default function EditDealPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const dealId = resolvedParams.id;
@@ -124,7 +125,7 @@ export default function EditDealPage({ params }: { params: Promise<{ id: string 
     try {
       const itemsTotal = items.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
       const targetName = dealFor === "customer"
-        ? (contacts.find(c => c.id === form.contact_id)?.name || "Customer Deal")
+        ? customerName(contacts.find(c => c.id === form.contact_id), "Customer Deal")
         : (leads.find(l => l.id === form.lead_id)?.name || "Lead Deal");
 
       const payload: any = {
@@ -238,7 +239,7 @@ export default function EditDealPage({ params }: { params: Promise<{ id: string 
                   emptyMessage="No customers found."
                   options={contacts.map(c => ({
                     value: c.id,
-                    label: c.name || c.phone || "Unnamed Contact"
+                    label: customerName(c, c.phone || "Unnamed Customer")
                   }))}
                 />
               </div>

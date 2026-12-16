@@ -34,7 +34,15 @@ export async function fetchAllPages<T>(
   let from = 0;
 
   for (;;) {
-    const res = await query(supabase, { ...args, from, to: from + EXPORT_CHUNK - 1 });
+    const res = await query(supabase, {
+      ...args,
+      from,
+      to: from + EXPORT_CHUNK - 1,
+      // Only the FIRST chunk asks for the total. The export needs it for the
+      // progress readout and the truncation check, and it cannot change
+      // half way through one export — see ServerTableArgs.count.
+      count: from === 0 ? "exact" : undefined,
+    });
     // Fail loudly. Half a spreadsheet looks complete and is worse than none.
     if (res.error) throw new Error(res.error.message);
 

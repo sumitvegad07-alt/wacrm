@@ -139,4 +139,87 @@ describe("useServerTable", () => {
     await waitFor(() => expect(result.current.error).toBe("boom"));
     expect(result.current.rows).toEqual([]);
   });
+  // ── Counting only when the answer can have changed ────────────────────────
+  // An exact count makes PostgREST walk every matching row inside the same
+  // statement, so it was the bulk of the wait on a 24,000-row table — and it
+  // was paid again on every page turn, for a number that cannot change.
+
+  it("counts on the first query of a filter", async () => {
+    const buildQuery = vi.fn(async (_s: SupabaseBrowserClient, _a: ServerTableArgs) => ({ data: [], count: 24310, error: null }));
+    const { result } = renderHook(() => useServerTable({ tableView: fakeTableView(), buildQuery }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(buildQuery.mock.calls[0][1]).toMatchObject({ count: "exact" });
+  });
+
+  it("does NOT count again when only the page changes, and keeps the total", async () => {
+    const buildQuery = vi.fn(async (_s: SupabaseBrowserClient, a: ServerTableArgs) => ({
+      data: [],
+      // A server asked without the count returns null for it, exactly as
+      // PostgREST does — the hook must not read that as "0 rows".
+      count: a.count ? 24310 : null,
+      error: null,
+    }));
+    const { result } = renderHook(() => useServerTable({ tableView: fakeTableView(), buildQuery }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.total).toBe(24310);
+
+    await act(async () => {
+      result.current.setPage(2);
+    });
+    await waitFor(() => expect(buildQuery.mock.calls.length).toBe(2));
+    expect(buildQuery.mock.calls[1][1].count).toBeUndefined();
+    expect(result.current.total).toBe(24310);
+  });
+
+  it("counts again when the search changes, because the total can change", async () => {
+    const buildQuery = vi.fn(async (_s: SupabaseBrowserClient, a: ServerTableArgs) => ({
+      data: [],
+      count: a.count ? (a.search ? 7 : 24310) : null,
+      error: null,
+    }));
+    const { result } = renderHook(() =>
+      useServerTable({ tableView: fakeTableView(), buildQuery, searchDebounceMs: 20 }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.setSearch("sharma");
+    });
+    await waitFor(() => expect(result.current.total).toBe(7));
+    expect(buildQuery.mock.calls.at(-1)![1]).toMatchObject({ count: "exact", search: "sharma" });
+  });
+
+  it("counts again after a reload, because a save or delete changes the total", async () => {
+    const buildQuery = vi.fn(async (_s: SupabaseBrowserClient, a: ServerTableArgs) => ({
+      data: [],
+      count: a.count ? 5 : null,
+      error: null,
+    }));
+    const { result } = renderHook(() => useServerTable({ tableView: fakeTableView(), buildQuery }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      result.current.reload();
+    });
+    await waitFor(() => expect(buildQuery.mock.calls.length).toBe(2));
+    expect(buildQuery.mock.calls[1][1]).toMatchObject({ count: "exact" });
+  });
+
+  it("counts again after an error, rather than trusting a total from before it", async () => {
+    let fail = true;
+    const buildQuery = vi.fn(async (_s: SupabaseBrowserClient, a: ServerTableArgs) =>
+      fail
+        ? { data: null, count: null, error: { message: "boom" } }
+        : { data: [], count: a.count ? 3 : null, error: null },
+    );
+    const { result } = renderHook(() => useServerTable({ tableView: fakeTableView(), buildQuery }));
+    await waitFor(() => expect(result.current.error).toBe("boom"));
+
+    fail = false;
+    await act(async () => {
+      result.current.setPage(2);
+    });
+    await waitFor(() => expect(result.current.total).toBe(3));
+    expect(buildQuery.mock.calls.at(-1)![1]).toMatchObject({ count: "exact" });
+  });
 });

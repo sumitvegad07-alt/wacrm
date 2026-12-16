@@ -40,6 +40,7 @@ import { DataTable } from '@/components/ui/data-table/data-table';
 import { useTableView } from '@/hooks/use-table-view';
 import { useServerTable } from '@/hooks/use-server-table';
 import { fetchAllPages } from '@/lib/table/export-all-pages';
+import { countOption } from '@/lib/table/server-query';
 import type { ServerTableQuery } from '@/lib/table/server-query';
 import { applyCustomFieldFilters, customFieldFilterKey, applyDateFilter, applyInFilter, applyTextFilter, applyExtraColumnFilters, applyRangeFilter, applyAssignedEmployeeFilter, type AssignmentScope } from '@/lib/table/apply-filters';
 import { RowActions } from '@/components/ui/data-table/row-actions';
@@ -324,13 +325,13 @@ export default function ContactsPage() {
    * (migrations 20261012120000 / 20261012130000).
    */
   const buildQuery = useCallback<ServerTableQuery<Record<string, unknown>>>(
-    (sb, { search, filters, from, to }) => {
+    (sb, { search, filters, from, to, count }) => {
       // The supplier is embedded rather than fetched separately: one query for
       // the page either way, and a second round trip to Mumbai per page is
       // exactly what the list screens were cleaned up to stop doing.
       let q = sb
         .from('contacts')
-        .select('*, parent:parent_id(id, company, name)', { count: 'exact' });
+        .select('*, parent:parent_id(id, company, name)', countOption(count));
 
       if (search) q = q.ilike('search_text', `%${search.toLowerCase()}%`);
 

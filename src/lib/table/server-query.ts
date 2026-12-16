@@ -20,7 +20,30 @@ export type ServerTableArgs = {
   /** Inclusive row offsets, ready for PostgREST `.range(from, to)`. */
   from: number;
   to: number;
+  /**
+   * Whether THIS request should also count the whole filtered set.
+   *
+   * An exact count is a second pass over every matching row, and PostgREST
+   * does it inside the same statement — so asking for it makes the request
+   * cost grow with the size of the table rather than with the twenty rows the
+   * screen is showing. On a 24,000-row visit history that is most of the wait.
+   *
+   * The count only CHANGES when the search or the filters change. Paging from
+   * 1 to 2 to 3 cannot alter how many rows match, so `useServerTable` asks for
+   * it on the first request of a filter and keeps the answer for every page
+   * after it. Pass it through with `countOption`.
+   */
+  count?: "exact";
 };
+
+/**
+ * `{ count: "exact" }` or nothing, for the second argument of `.select()`.
+ *
+ *     .select(`id, name`, countOption(count))
+ */
+export function countOption(count: ServerTableArgs["count"]): { count: "exact" } | undefined {
+  return count ? { count } : undefined;
+}
 
 export type ServerTableResult<T> = {
   data: T[] | null;

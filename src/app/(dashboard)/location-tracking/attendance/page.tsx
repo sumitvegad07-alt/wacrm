@@ -54,6 +54,7 @@ import { listApprovedLeaveDays, resolveEmployeeCalendars } from "@/lib/leave/api
 import { matchesColumnFilters } from "@/lib/table/match-filters";
 import { cn } from "@/lib/utils";
 
+import { collectPunchPoints, punchOutPoint, type SessionPunchPoints } from "@/lib/location/punch-points";
 /** The account's own zone when nothing is configured. Every tenant so far is Indian. */
 const FALLBACK_TIMEZONE = "Asia/Kolkata";
 
@@ -230,16 +231,17 @@ export default function UserAttendancePage() {
           .order('recorded_at', { ascending: true })
       : { data: [] as any[] };
 
-    const punchBySession: Record<string, { inPt: any; outPt: any }> = {};
+    // The fold, and the "is this really a punch-out?" rule, live in
+    // src/lib/location/punch-points.ts so they can be tested without a page.
+    const bySession = new Map<string, any[]>();
     (punchPings || []).forEach((lp: any) => {
-      const slot = (punchBySession[lp.session_id] ||= { inPt: null, outPt: null });
-      if (lp.source === 'punch_in') slot.inPt ||= lp;
-      else if (lp.source === 'punch_out') slot.outPt = lp;
-      else {
-        // Untagged legacy point: first seen is the punch-in, last seen is the punch-out.
-        slot.inPt ||= lp;
-        slot.outPt = lp;
-      }
+      const list = bySession.get(lp.session_id) ?? [];
+      list.push(lp);
+      bySession.set(lp.session_id, list);
+    });
+    const punchBySession: Record<string, SessionPunchPoints> = {};
+    bySession.forEach((list, sessionId) => {
+      punchBySession[sessionId] = collectPunchPoints(list);
     });
 
     const day = new Date(selectedDate);
@@ -270,7 +272,36 @@ export default function UserAttendancePage() {
       const firstSession = ordered[0];
       const lastSession = ordered[ordered.length - 1];
       const inPt = firstSession ? punchBySession[firstSession.id]?.inPt : null;
-      const outPt = lastSession ? punchBySession[lastSession.id]?.outPt : null;
+
+      // PUNCH-OUT COORDINATES ONLY WHEN THE REP ACTUALLY PUNCHED OUT.
+      //
+      // Founder, 2026-12-15: "when a mobile user punches in, admin can see the
+      // punch-in latitude AND the punch-out latitude/longitude as well — but
+      // actually the mobile user has only punched in, they have not punched
+      // out yet."
+      //
+      // Two ways a position used to appear for a punch-out that never
+      // happened:
+      //
+      //   1. The legacy fallback above took the LAST ping of the session as
+      //      the punch-out. On an open shift that is simply the rep's most
+      //      recent tracked position, updating every fifteen seconds — so the
+      //      column showed where they are standing right now, labelled as
+      //      where they clocked off.
+      //   2. A shift the system closed at midnight (`end_reason =
+      //      'auto_midnight'`) has an `ended_at` nobody chose.
+      //
+      // `attendance.lastPunchOut` is already the one place that decides
+      // whether a punch-out happened — it is what prints "--" instead of a
+      // time in the Punch Out column, and it discards auto_midnight. Reading
+      // the SAME answer here is what stops the time column and the coordinate
+      // column from disagreeing about the same shift.
+      const punchedOut = attendance.lastPunchOut != null;
+      const outSlot = lastSession ? punchBySession[lastSession.id] : null;
+      // Gated on the SAME answer either way. If the Punch Out column prints
+      // "--", this column must be empty too — a coordinate next to a dash is
+      // the screen contradicting itself about one shift.
+      const outPt = punchOutPoint(outSlot, punchedOut);
 
       return {
         id: p.user_id,
