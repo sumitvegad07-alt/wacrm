@@ -32,6 +32,7 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
+import { countSeatUsage, seatLimitReachedMessage } from "@/lib/billing/seats";
 
 // Resolve the base URL we publish invite links under.
 //
@@ -178,7 +179,7 @@ export async function POST(request: Request) {
     );
     if (!limit.success) return rateLimitResponse(limit);
 
-    // Enforce user_count limit
+    // Enforce the paid seat limit
     const { data: acct } = await ctx.supabase
       .from("accounts")
       .select("user_count")
@@ -186,14 +187,12 @@ export async function POST(request: Request) {
       .single();
 
     if (acct?.user_count) {
-      const { count } = await ctx.supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", ctx.accountId);
+      // Deactivated people do not hold a seat — see src/lib/billing/seats.ts.
+      const usage = await countSeatUsage(ctx.supabase, ctx.accountId);
 
-      if (count !== null && count >= acct.user_count) {
+      if (usage !== null && usage.used >= acct.user_count) {
         return NextResponse.json(
-          { error: "your user/employee limit has reached. Reach us to increase user limit." },
+          { error: seatLimitReachedMessage(acct.user_count) },
           { status: 403 }
         );
       }

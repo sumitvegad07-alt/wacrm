@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { toErrorResponse } from "@/lib/auth/account";
 import { requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
+import { tallySeats } from "@/lib/billing/seats";
 
 /**
  * Cross-tenant company list for the superadmin panel.
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from("accounts")
       .select(
-        "id, customer_id, name, industry, subscription_status, subscription_plan, subscription_expires_at, user_count, addons, deleted_at, created_at, profiles(full_name, email, account_role)",
+        "id, customer_id, name, industry, subscription_status, subscription_plan, subscription_expires_at, user_count, addons, deleted_at, created_at, profiles(full_name, email, account_role, status)",
       );
     if (!includeDeleted) query = query.is("deleted_at", null);
 
@@ -51,10 +52,13 @@ export async function GET(req: NextRequest) {
         deleted_at: c.deleted_at,
         owner_name: owner?.full_name ?? null,
         owner_email: owner?.email ?? null,
-        // Two different numbers, and billing needs the other one: `user_count`
-        // is how many people the company actually has, `seat_count` is how
-        // many seats it is billed for, which is what revenue is computed from.
+        // Three different numbers. `user_count` is how many people are on the
+        // account at all; `billable_user_count` is how many of them hold a paid
+        // seat (deactivated people do not — see src/lib/billing/seats.ts), and
+        // that is the one the app's limit check compares; `seat_count` is how
+        // many seats the company is billed for, which revenue is computed from.
         user_count: members.length,
+        billable_user_count: tallySeats(members.map((m: any) => m.status)).used,
         seat_count: c.user_count ?? 0,
       };
     });

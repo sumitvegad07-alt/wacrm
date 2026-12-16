@@ -27,6 +27,7 @@ import {
   RATE_LIMITS,
 } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
+import { countSeatUsage, seatLimitReachedMessage } from "@/lib/billing/seats";
 
 function getClientIp(request: Request): string {
   const xff = request.headers.get("x-forwarded-for");
@@ -97,14 +98,12 @@ export async function POST(
       .single();
 
     if (acct?.user_count) {
-      const { count } = await supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", invite.account_id);
+      // Deactivated people do not hold a seat — see src/lib/billing/seats.ts.
+      const usage = await countSeatUsage(supabase, invite.account_id);
 
-      if (count !== null && count >= acct.user_count) {
+      if (usage !== null && usage.used >= acct.user_count) {
         return NextResponse.json(
-          { error: "your user/employee limit has reached. Reach us to increase user limit." },
+          { error: seatLimitReachedMessage(acct.user_count) },
           { status: 403 }
         );
       }

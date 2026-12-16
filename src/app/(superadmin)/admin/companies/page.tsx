@@ -15,6 +15,10 @@ interface CompanyRow {
   owner_name: string | null;
   owner_email: string | null;
   user_count: number;
+  /** Users holding a paid seat; deactivated people are not counted. */
+  billable_user_count: number;
+  /** Seats the company is billed for (accounts.user_count). */
+  seat_count: number;
 }
 
 export default function CompaniesListPage() {
@@ -59,7 +63,7 @@ export default function CompaniesListPage() {
               <th className="px-4 py-3 font-medium text-foreground">Main Admin</th>
               <th className="px-4 py-3 font-medium text-foreground">Industry</th>
               <th className="px-4 py-3 font-medium text-foreground">Plan</th>
-              <th className="px-4 py-3 font-medium text-foreground">Users</th>
+              <th className="px-4 py-3 font-medium text-foreground">Users / Seats</th>
               <th className="px-4 py-3 font-medium text-foreground">Status</th>
               <th className="px-4 py-3 font-medium text-foreground">Actions</th>
             </tr>
@@ -78,8 +82,13 @@ export default function CompaniesListPage() {
                 <td className="px-4 py-3">
                   <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                     <Users className="h-3.5 w-3.5" />
-                    {c.user_count}
+                    {c.billable_user_count ?? c.user_count} / {c.seat_count}
                   </span>
+                  {c.user_count > (c.billable_user_count ?? c.user_count) && (
+                    <span className="block text-xs text-muted-foreground">
+                      +{c.user_count - c.billable_user_count} inactive
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold text-white shadow-sm ${c.subscription_status === 'active' ? 'bg-emerald-600' : 'bg-red-600'}`}>

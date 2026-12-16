@@ -29,6 +29,7 @@ import { TourRunner } from "@/components/tour/TourRunner";
 import { isRouteRestricted } from "@/lib/plans/surface-gates";
 import { useSidebarCollapse } from "@/lib/sidebar-collapse";
 import type { ProductLine } from "@/lib/plans/catalog";
+import { occupiesSeat } from "@/lib/billing/seats";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -177,6 +178,40 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   // with no business role assigned is not evaluated against the role permission.
   // Enforced here (client); a server-side check is a future hardening pass.
   const isOwnerAccount = profile?.account_role === "owner";
+
+  // A deactivated person cannot use the workspace.
+  //
+  // Their seat is no longer billed (src/lib/billing/seats.ts), so it must not
+  // still buy them access: until this gate existed, "Inactive" in Team →
+  // Employees was only a label, and someone who had left the company kept
+  // working logins on web and mobile. Owners are exempt so an account can
+  // never lock its own owner out.
+  const profileDeactivated =
+    profile != null && !isOwnerAccount && !occupiesSeat((profile as { status?: string | null }).status);
+
+  if (profileDeactivated) {
+    return (
+      <div className="app-shell flex items-center justify-center bg-background px-4">
+        <div className="w-full max-w-md rounded-xl border border-border bg-card p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-destructive"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h2 className="mb-2 text-xl font-semibold text-foreground">Account deactivated</h2>
+          <p className="mb-6 text-sm text-muted-foreground">
+            Your user account has been deactivated. Please contact your administrator if you believe this is a mistake.
+          </p>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={async () => { await signOut(); router.replace("/login"); }}
+          >
+            Sign out
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   const hasBusinessRole = !!(profile as { employee_role_id?: string } | null)?.employee_role_id;
   const webAccessDisabled =
     profile != null &&

@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { SettingsPanel } from '@/components/settings/settings-layout';
 import { isNewPlan, PLAN_LABEL } from '@/lib/plans/catalog';
+import { countSeatUsage } from '@/lib/billing/seats';
 
 interface SubscriptionData {
   customerId: string;
@@ -15,7 +16,10 @@ interface SubscriptionData {
   startDate: string;
   expiryDate: string;
   userLimit: number;
+  /** Users holding a paid seat. Deactivated people are not counted. */
   staffCreated: number;
+  /** Deactivated users, shown so the number above is not a mystery. */
+  inactiveUsers: number;
 }
 
 export function SubscriptionPanel() {
@@ -28,9 +32,12 @@ export function SubscriptionPanel() {
     async function loadData() {
       if (!accountId) return;
       try {
-        const [acctRes, profilesRes] = await Promise.all([
+        // Seats in use, not bodies on the account: a deactivated person is not
+        // billed, so they must not show against the limit either.
+        // See src/lib/billing/seats.ts.
+        const [acctRes, seatUsage] = await Promise.all([
           supabase.from('accounts').select('created_at, customer_id, subscription_expires_at, user_count, subscription_plan').eq('id', accountId).single(),
-          supabase.from('profiles').select('id', { count: 'exact' }).eq('account_id', accountId),
+          countSeatUsage(supabase, accountId),
         ]);
 
         const createdAt = acctRes.data?.created_at ? new Date(acctRes.data.created_at) : new Date();
@@ -52,7 +59,8 @@ export function SubscriptionPanel() {
           startDate: createdAt.toLocaleDateString('en-GB').replace(/\//g, '-'),
           expiryDate: expiryDate.toLocaleDateString('en-GB').replace(/\//g, '-'),
           userLimit: acctRes.data?.user_count || 1,
-          staffCreated: profilesRes.count || 0,
+          staffCreated: seatUsage?.used ?? 0,
+          inactiveUsers: seatUsage?.freed ?? 0,
         });
       } catch (err) {
         console.error('Failed to load subscription data:', err);
@@ -122,9 +130,20 @@ export function SubscriptionPanel() {
             <div>
               <p className="font-semibold text-lg">Staff Users</p>
               <p className="text-sm text-muted-foreground mt-1">
-                You have created <span className="font-semibold text-foreground">{data.staffCreated}</span> out of{' '}
+                You are using <span className="font-semibold text-foreground">{data.staffCreated}</span> of{' '}
                 <span className="font-semibold text-foreground">{data.userLimit}</span> allowed users.
               </p>
+              {data.inactiveUsers > 0 ? (
+                <p className="text-sm text-muted-foreground mt-1">
+                  <span className="font-semibold text-foreground">{data.inactiveUsers}</span>{' '}
+                  inactive {data.inactiveUsers === 1 ? 'user is' : 'users are'} not counted, so{' '}
+                  {data.inactiveUsers === 1 ? 'that seat is' : 'those seats are'} free to reuse.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-1">
+                  Set a user who has left to Inactive in Team &rarr; Employees to free their seat.
+                </p>
+              )}
             </div>
             <div className="flex flex-col items-end">
               <span className="text-3xl font-bold text-primary">

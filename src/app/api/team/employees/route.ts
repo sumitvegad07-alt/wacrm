@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { ForbiddenError, requireRole, toErrorResponse } from "@/lib/auth/account";
 import { serviceRoleKey } from "@/lib/supabase/service-role-key";
+import { countSeatUsage, seatLimitReachedMessage } from "@/lib/billing/seats";
 
 // Columns that decide what a profile is allowed to do. They are never accepted
 // from the request body: this route runs with the service-role key, which
@@ -71,16 +72,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Account not found." }, { status: 404 });
     }
 
-    // Only enforce limit if user_count is set (not null)
+    // Only enforce limit if user_count is set (not null).
+    //
+    // Deactivated people do not hold a seat — see src/lib/billing/seats.ts.
+    // A company that switches a leaver to Inactive gets that seat back and can
+    // add the replacement itself, without calling us to raise the limit.
     if (acct.user_count !== null) {
-      const { count } = await supabaseAdmin
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", account_id);
-      
-      if (count !== null && count >= acct.user_count) {
+      const usage = await countSeatUsage(supabaseAdmin, account_id);
+
+      // A null usage means a count came back empty (transient error / RLS).
+      // Allowing through matches what this route did before; it must never
+      // read as "zero seats used" and it must never block a real admin on a
+      // blip.
+      if (usage !== null && usage.used >= acct.user_count) {
         return NextResponse.json(
-          { error: "your user/employee limit has reached. Reach us to increase user limit." },
+          { error: seatLimitReachedMessage(acct.user_count) },
           { status: 403 }
         );
       }
