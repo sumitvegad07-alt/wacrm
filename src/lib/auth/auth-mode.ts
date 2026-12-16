@@ -1,3 +1,5 @@
+// A copy of this file lives at ozzo-partner/lib/auth/auth-mode.ts, because the
+// two apps deploy separately. Change both or neither.
 // ============================================================
 // Which credential identifies this request: a browser cookie, or a phone's
 // bearer token.
