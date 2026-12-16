@@ -67,8 +67,10 @@ INSERT INTO employee_roles(id, account_id, name, permissions) VALUES
 UPDATE profiles SET employee_role_id = :MROLE WHERE id IN (:TL, :AM);
 
 -- ── P1: the punch-in trigger fires exactly once ───────────────────────────
-INSERT INTO tracking_sessions (id, account_id, user_id, started_at, device_id, policy_version)
-VALUES (:SESS, :ACCT, :REPUID, now(), 'qa-device-96', 'v1');
+-- policy_version belongs to tracking_consent, the table defined just above this
+-- one in migration 035 -- not to tracking_sessions.
+INSERT INTO tracking_sessions (id, account_id, user_id, started_at, device_id)
+VALUES (:SESS, :ACCT, :REPUID, now(), 'qa-device-96');
 
 SELECT qa('P1 a punch-in emits one outbox row',
   (SELECT count(*) FROM notification_outbox
@@ -165,12 +167,24 @@ SELECT qa('P15 it is still in the bell, not dropped',
   EXISTS (SELECT 1 FROM notifications
            WHERE event_type = 'punch_in' AND recipient_user_id = :AM));
 
--- The sender must stamp stale rows too, or it reconsiders them every minute for
--- ever. (send_pending_push posts over pg_net, which is a no-op here: the harness
--- has no net schema, so a NULL message set simply skips the POST.)
-SELECT qa('P16 the stale guard is punch-only, never applied to other events',
+-- P16: the guard must be PUNCH-ONLY. An outbox backlog, a stuck cron, a long
+-- deploy -- any of those can leave an ordinary event sitting for hours, and
+-- silencing an assignment or an announcement because of that would be a far
+-- worse bug than the one the guard fixes. So: an equally old lead_created must
+-- NOT be marked stale.
+INSERT INTO notification_outbox (account_id, event_type, record_id, record_snapshot, actor_user_id, occurred_at)
+VALUES (:ACCT, 'lead_created', :SESS,
+        jsonb_build_object('user_id', :REPUID, 'name', 'Backlogged Lead'),
+        :REPUID, now() - interval '5 hours');
+SELECT process_notification_outbox();
+
+SELECT qa('P16 an equally old lead alert is NOT marked stale',
+  (SELECT count(*) FROM notifications
+    WHERE event_type = 'lead_created' AND COALESCE(data->>'stale','false') = 'false') > 0);
+
+SELECT qa('P17 nothing but a punch is ever marked stale',
   NOT EXISTS (SELECT 1 FROM notifications
-               WHERE event_type <> 'punch_in' AND event_type <> 'punch_out'
+               WHERE event_type NOT IN ('punch_in','punch_out')
                  AND data->>'stale' = 'true'));
 
 -- ── Leave the account as we found it, for files that run after this one ───
