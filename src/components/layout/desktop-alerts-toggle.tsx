@@ -8,29 +8,46 @@
 // requestPermission() never prompts again, so a single badly-timed popup costs
 // that browser its desktop alerts for good. Here the admin asks for it.
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { BellRing, Check, BellOff } from "lucide-react";
 
 type Perm = "unsupported" | "default" | "granted" | "denied";
 
-function current(): Perm {
-  if (typeof window === "undefined" || typeof Notification === "undefined") return "unsupported";
+// Notification.permission is browser state, not React state, and it does not
+// exist on the server — so it is read through useSyncExternalStore with a
+// server snapshot of "unsupported" rather than copied into useState from an
+// effect. Nothing but our own ask() changes it within a page's life, so
+// `notify` is called there.
+let listeners: (() => void)[] = [];
+
+function subscribe(cb: () => void) {
+  listeners.push(cb);
+  return () => {
+    listeners = listeners.filter((l) => l !== cb);
+  };
+}
+
+function notify() {
+  for (const l of listeners) l();
+}
+
+function snapshot(): Perm {
+  if (typeof Notification === "undefined") return "unsupported";
   return Notification.permission as Perm;
 }
 
+const serverSnapshot = (): Perm => "unsupported";
+
 export function DesktopAlertsToggle() {
-  // Resolved after mount: Notification.permission does not exist on the server
-  // and reading it during render would differ between the two passes.
-  const [perm, setPerm] = useState<Perm>("unsupported");
-  useEffect(() => setPerm(current()), []);
+  const perm = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
 
   const ask = async () => {
     try {
-      const result = await Notification.requestPermission();
-      setPerm(result as Perm);
+      await Notification.requestPermission();
     } catch {
-      setPerm(current());
+      /* fall through: the snapshot below reports whatever the browser decided */
     }
+    notify();
   };
 
   if (perm === "unsupported") return null;
