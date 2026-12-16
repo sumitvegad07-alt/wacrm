@@ -128,6 +128,8 @@ touched. What changes:
   for the previous user. (Not currently done — `signOut` leaves the token behind.)
 - The old `default` channel stays defined, for phones that received a notification
   before this release.
+- `lib/notification-routes.ts` gains `attendance: '/field/attendance'`, or tapping a
+  punch alert on the phone opens the notification centre and stops there.
 - Needs a fresh APK/IPA: a bundled sound and a channel are native.
 
 ### 4.3 Portal: one Realtime channel, a dismissible alert stack, a desktop ping
@@ -141,11 +143,12 @@ touched. What changes:
   visible; the remainder collapse into a `+N more alerts` bar that expands or clears
   in one click. Clicking an alert marks it read and routes to the entity, reusing
   `ENTITY_ROUTE`.
-- **Sound:** the two-note Web Audio chime is replaced by a real asset
-  (`public/sounds/ozzo-alert.mp3`) played at full gain, with the synthesised chime
-  kept as the fallback when the asset or autoplay fails. Browsers block audio before
-  first interaction; by the time an alert arrives the admin has logged in, so this is
-  safe in practice and silent-failing where it is not.
+- **Sound:** the two-note chime is replaced by three rapid rising double-pulses,
+  still synthesised with the Web Audio API rather than loaded from a file — no asset
+  to 404, no codec to disagree about, and the pattern stays in code where it can be
+  tuned. Peak gain 0.45 against the old 0.16. Browsers block audio before first
+  interaction; by the time an alert arrives the admin has logged in, so this is safe
+  in practice and silent-failing where it is not.
 - **Desktop notification:** fired only when `document.hidden` (a visible popup plus
   an OS banner at the same time is noise). Permission is requested from a small
   "Turn on desktop alerts" control in the portal — never auto-prompted on load,
@@ -157,9 +160,11 @@ touched. What changes:
 - New category `attendance` + right `receive_attendance_notifications` in
   `permissions-registry.ts`, `permission-groups.ts`, the notification preferences
   panel, `api/provision-account` defaults and `lib/demo/tenant.ts`.
-- Seeded **on** for owner/admin (they resolve all-true anyway) and for existing
-  manager-ish roles via the same default-seed pattern as
-  `20260918140000_notification_rights_default_seed.sql`.
+- Seeded **on** for any existing role that already receives team activity. NOT
+  added to the base rep defaults in `api/provision-account` or `lib/demo/tenant.ts`,
+  for the same reason team activity is not: a plain rep is never a candidate for an
+  attendance alert, since recipients are the chain above the rep plus the admins.
+  Owner/admin resolve all-true regardless.
 - Every category keeps its own mute switch, so an admin can silence attendance alone
   and keep order/lead alerts loud. This is the pressure valve for 80 alerts a day.
 
