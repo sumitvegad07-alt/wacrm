@@ -64,6 +64,25 @@ have one rep punch in and watch the other phone and the portal.
 
 BEGIN;
 
+-- ── 0. account_timezone, restated as insurance ──────────────────────────────
+-- The punch body prints the time in the ACCOUNT's zone. This function came in
+-- with 20261031120000 (dashboard RPCs) -- but migrations here are applied by
+-- hand, so it may not be on this database. Without it the whole attendance
+-- branch raises, the outbox row retries three times and fails, and no punch
+-- alert ever appears, with nothing but a RAISE WARNING to say why. Identical
+-- body to the original; harmless where it already exists.
+CREATE OR REPLACE FUNCTION public.account_timezone(p_account_id uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT COALESCE(
+           NULLIF(btrim(COALESCE((SELECT a.settings->>'timezone'
+                                    FROM accounts a
+                                   WHERE a.id = p_account_id), '')), ''),
+           'Asia/Kolkata');
+$fn$;
+GRANT EXECUTE ON FUNCTION public.account_timezone(uuid) TO authenticated, service_role;
+
 -- ── 1. Capture ──────────────────────────────────────────────────────────────
 -- Same discipline as every other notif trigger: never raise, one INSERT, no
 -- recipient resolution, no network. A notification must never block a punch --
