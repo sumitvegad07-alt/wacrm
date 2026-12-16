@@ -42,6 +42,12 @@ const CATEGORIES: { key: string; label: string; desc: string; right: string }[] 
     right: PERMISSIONS.NOTIFICATIONS.RECEIVE_TEAM_ACTIVITY,
   },
   {
+    key: "attendance",
+    label: "Team punch-in / punch-out",
+    desc: "When someone who reports to you punches in or out for the day.",
+    right: PERMISSIONS.NOTIFICATIONS.RECEIVE_ATTENDANCE,
+  },
+  {
     key: "punch_alarm",
     label: "Punch-in / punch-out alarm",
     desc: "Mobile only — a shift-time alarm reminding you to punch in and out.",

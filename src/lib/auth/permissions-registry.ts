@@ -380,6 +380,7 @@ export const PERMISSIONS = {
     RECEIVE_ANNOUNCEMENT: 'receive_announcement_notifications',
     RECEIVE_TEAM_ACTIVITY: 'receive_team_activity_notifications', // admin: rep created order/expense/etc (item 3)
     RECEIVE_PUNCH_ALARM: 'receive_punch_alarm',            // shift-time punch-in/out alarm (item 6)
+    RECEIVE_ATTENDANCE: 'receive_attendance_notifications', // my team punched in / out
   },
 
   // Field Service Management (FSM line). Phase 1 = customer assets + service
