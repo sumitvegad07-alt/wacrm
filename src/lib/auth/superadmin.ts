@@ -16,7 +16,7 @@
 
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, requestAuthMode } from "@/lib/supabase/server";
 import { serviceRoleKey } from "@/lib/supabase/service-role-key";
 import { ForbiddenError, UnauthorizedError } from "./account";
 import { isFounderEmail } from "./founder";
@@ -47,10 +47,18 @@ export async function requireFounder(): Promise<SuperadminContext> {
  */
 export async function requireSuperadmin(): Promise<SuperadminContext> {
   const supabase = await createClient();
+  const mode = await requestAuthMode();
 
+  // `getUser()` with no argument reads the session out of cookie storage; only
+  // `getUser(jwt)` validates a token against /auth/v1/user. The private owner
+  // app sends a token and no cookies, so the token must be passed explicitly.
+  // A browser request resolves to `cookie` and therefore still passes
+  // `undefined`, which is the no-argument behaviour this file had before.
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(
+    mode.mode === "bearer" ? mode.token : undefined,
+  );
 
   if (!user) throw new UnauthorizedError("Not signed in");
 
