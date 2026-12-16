@@ -429,15 +429,39 @@ export default function ExpensesPage() {
       id: "proof_file",
       label: "Proof",
       // An attachment, not text you can search.
-      render: (expense) => (
-        expense.proof_file ? (
-          <a href={expense.proof_file} target="_blank" rel="noreferrer" className="text-primary flex items-center gap-1 text-sm hover:underline" onClick={(e) => e.stopPropagation()}>
-            <FileText className="h-4 w-4" /> View
-          </a>
-        ) : (
-          <span className="text-muted-foreground text-xs">No file</span>
-        )
-      )
+      //
+      // EVERY picture on the claim, not just `proof_file`. An odometer travel
+      // claim carries a starting-km and an ending-km dial, and this column used
+      // to show one link labelled "View" with no hint that two more pictures
+      // existed — founder, 2026-12-16: "even on the expense table is showing
+      // only proof image".
+      render: (expense) => {
+        const shots: Array<{ label: string; url: string }> = [];
+        if (expense.proof_file) shots.push({ label: "Proof", url: expense.proof_file });
+        if (expense.odometer_start_photo_url && expense.odometer_start_photo_url !== expense.proof_file) {
+          shots.push({ label: "Start KM", url: expense.odometer_start_photo_url });
+        }
+        if (expense.odometer_end_photo_url) {
+          shots.push({ label: "End KM", url: expense.odometer_end_photo_url });
+        }
+        if (shots.length === 0) return <span className="text-muted-foreground text-xs">No file</span>;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            {shots.map((shot) => (
+              <a
+                key={shot.label}
+                href={shot.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary flex items-center gap-1 text-sm hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <FileText className="h-4 w-4" /> {shot.label}
+              </a>
+            ))}
+          </div>
+        );
+      }
     },
     {
       id: "record_status",

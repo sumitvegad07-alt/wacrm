@@ -499,6 +499,12 @@ export default function ExpenseDetailPage({ params }: { params: Promise<{ id: st
                </div>
              )}
 
+             {/* On an odometer claim the starting-km dial IS the proof — the app
+                 writes the same URL to both columns so the approval rule, the
+                 reports and the expense table keep working off `proof_file`.
+                 Showing it a second time under its own heading would just be
+                 the same picture twice. */}
+             {expense.proof_file && expense.proof_file === expense.odometer_start_photo_url ? null : (
              <div className="mt-4 pt-4 border-t border-border">
                <p className="text-xs text-muted-foreground font-medium uppercase mb-2">Proof Attachment</p>
                {expense.proof_file ? (
@@ -510,6 +516,7 @@ export default function ExpenseDetailPage({ params }: { params: Promise<{ id: st
                  <p className="text-sm text-muted-foreground italic">No proof file attached.</p>
                )}
              </div>
+             )}
           </div>
 
           {/* Custom Fields Card */}

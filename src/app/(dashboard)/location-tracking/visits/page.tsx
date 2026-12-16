@@ -582,7 +582,7 @@ export default function CustomerVisitsPage() {
   return (
     <PageLayout fill>
       <PageHeader
-        title="Customer Visits"
+        title="Visit Management"
         subtitle="Track field visits, feedback, and check-in times."
         actions={
           <div className="flex items-center gap-2">

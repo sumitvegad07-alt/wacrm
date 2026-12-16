@@ -281,7 +281,7 @@ export function getMenuStructure(
         { href: "/location-tracking/health", label: "Tracking Health", icon: HeartPulse, module: "location_tracking", permission: "view_tracking_health" },
         { href: "/location-tracking/dashboard", label: "Live Feed", icon: MapPin, module: "location_tracking", permission: "view_live_feed" },
         { href: "/location-tracking/all-locations", label: "All Locations", icon: Map, module: "location_tracking", permission: "view_live_feed" },
-        { href: "/location-tracking/visits", label: "Customer Visits", icon: Building2, module: "location_tracking" },
+        { href: "/location-tracking/visits", label: "Visit Management", icon: Building2, module: "location_tracking" },
         { href: "/location-tracking/attendance", label: "User Attendance", icon: UsersRound, module: "location_tracking", permission: "view_attendance" },
         { href: "/location-tracking/leaves", label: "Leaves", icon: CalendarOff, module: "location_tracking" },
         // Route Monitor lists route executions, and Route Management is an SFA

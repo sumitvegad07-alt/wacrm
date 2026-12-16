@@ -41,7 +41,7 @@ const pageTitles: Record<string, string> = {
   "/stock": "Stock",
   "/reports/stock": "Stock Report",
   "/location-tracking": "Location Tracking",
-  "/location-tracking/visits": "Customer Visits",
+  "/location-tracking/visits": "Visit Management",
   "/location-tracking/leaves": "Leaves",
   "/field-staff": "Field Staff",
   "/follow-ups": "Follow-ups",

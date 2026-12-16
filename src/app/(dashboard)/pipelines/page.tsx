@@ -48,6 +48,7 @@ import { appendCustomFieldColumns, matchesSearchableCustomFields, getVisibleTabl
 import { PageLayout, PageHeader, PageToolbar, BulkActionBar, EmptyState, StatusBadge, ConfirmDialog } from "@/components/shared";
 import { DEFAULT_PIPELINE_STAGES } from "@/lib/pipelines/default-stages";
 import { DEAL_BOARD_CAP } from "@/lib/table/reference-cap";
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { customerName } from "@/lib/names/party-name";
 
 const SPEC_DEFAULT_STAGES = DEFAULT_PIPELINE_STAGES;
@@ -224,55 +225,94 @@ export default function PipelinesPage() {
       // has Reporting Hierarchy on and the role isn't a bypass — see useDataScope.
       const dealsBase = supabase
         .from("deals")
-        .select("*, contact:contacts(*), assignee:profiles!deals_assigned_to_fkey(*)")
+        // NAMED COLUMNS, NOT `contacts(*)`. The board reads six fields off the
+        // customer and one off the assignee; `*` fetched every column of both,
+        // including `search_text`, the notes and the whole financial block, a
+        // thousand times over. Founder, 2026-12-16: "many options in admin
+        // portal are still taking too much loads like deal".
+        .select(
+          "*, contact:contacts(id, company, name, phone, whatsapp, employee_id)," +
+          " assignee:profiles!deals_assigned_to_fkey(id, full_name)",
+        )
         .eq("pipeline_id", pipelineId)
         .order("created_at", { ascending: false })
         // A board must show every deal in every stage, so it cannot page. The
         // cap stops it becoming an unbounded download; see DEAL_BOARD_CAP.
         .limit(DEAL_BOARD_CAP);
+      // All three at once. The deals used to be awaited on their own and the
+      // field definitions and profiles only afterwards, so the board paid two
+      // round trips end to end where one would do.
       // Fetch all deals; the Record Status column filter (default Active) decides what shows.
-      const { data: dealsData } = await scope.apply(dealsBase, "user_id");
-
-      const [{ data: fieldsData }, { data: profilesData }] = await Promise.all([
+      const [{ data: dealsData }, { data: fieldsData }, { data: profilesData }] = await Promise.all([
+        scope.apply(dealsBase, "user_id"),
         supabase.from("custom_fields").select("*").eq("module_name", "deal"),
         supabase.from("profiles").select("id, user_id, full_name"),
       ]);
 
       setCustomFields(fieldsData || []);
 
-      // Collaborator ids may be a profiles.id OR an auth user id — resolve either.
-      const nameOf = (id: string | null | undefined): string | null => {
-        if (!id) return null;
-        const p = (profilesData || []).find((x: any) => x.id === id || x.user_id === id);
-        return p?.full_name ?? null;
-      };
-
-      let enhancedDeals = dealsData || [];
-      if (dealsData && dealsData.length > 0) {
-        const dealIds = dealsData.map((d: any) => d.id);
-        const { data: valuesData } = await supabase
-          .from("deal_custom_values")
-          .select("*")
-          .in("deal_id", dealIds);
-
-        enhancedDeals = dealsData.map((deal: any) => {
-          const customData: any = {};
-          (valuesData || []).filter((v: any) => v.deal_id === deal.id).forEach((v: any) => {
-            customData[`cf_${v.custom_field_id}`] = v.value;
-          });
-          return {
-            ...deal,
-            ...customData,
-            // Owner = the deal's assigned employee; falls back to the linked
-            // customer's assigned employee when the deal itself has none.
-            _dealOwner: deal.assignee?.full_name ?? nameOf(deal.contact?.employee_id),
-            _dealCollaborators: (Array.isArray(deal.collaborator_ids) ? deal.collaborator_ids : [])
-              .map((id: string) => nameOf(id))
-              .filter(Boolean)
-              .join(', '),
-          };
-        });
+      // Collaborator ids may be a profiles.id OR an auth user id — resolve
+      // either. Both ids go in one map, so a lookup is a hash hit instead of a
+      // walk through every profile in the account.
+      const nameById = new Map<string, string | null>();
+      for (const pr of (profilesData || []) as Array<{ id: string; user_id: string; full_name: string | null }>) {
+        if (pr.id) nameById.set(pr.id, pr.full_name ?? null);
+        if (pr.user_id) nameById.set(pr.user_id, pr.full_name ?? null);
       }
+      const nameOf = (id: string | null | undefined): string | null =>
+        (id ? nameById.get(id) : null) ?? null;
+
+      // ──────────────────────────────────────────────────────────────────
+      // Stitching, without a scan per deal.
+      //
+      // This used to be three nested linear searches over a board that can
+      // hold a thousand deals: `.find()` through every profile for the owner,
+      // `.find()` again for each collaborator, and `.filter()` through every
+      // custom value for each deal. A thousand deals against two hundred
+      // profiles and five thousand values is millions of comparisons on the
+      // main thread, which is a frozen tab, not a slow one.
+      //
+      // Founder, 2026-12-16: "many options in admin portal are still taking
+      // too much loads like deal, leads, customers, customer visits."
+      //
+      // The same work with lookup maps is one pass.
+      // ──────────────────────────────────────────────────────────────────
+      const valuesByDeal = new Map<string, Record<string, unknown>>();
+      // The custom values are only worth a round trip when this account has
+      // deal custom fields at all. Many do not, and this query ran on every
+      // board load regardless, sending a thousand ids to fetch nothing back.
+      if ((dealsData || []).length > 0 && (fieldsData || []).length > 0) {
+        const dealIds = (dealsData || []).map((d: any) => d.id);
+        // A thousand deals with several custom fields each is more than a
+        // thousand value rows, and PostgREST stops at a thousand without
+        // saying so — the board then showed blank custom columns for the
+        // oldest deals. See fetchAllRows.
+        const { rows: valuesData } = await fetchAllRows<any>((from_, to_) =>
+          supabase
+            .from("deal_custom_values")
+            .select("deal_id, custom_field_id, value")
+            .in("deal_id", dealIds)
+            .order("deal_id", { ascending: true })
+            .range(from_, to_),
+        );
+        for (const v of valuesData) {
+          const bucket = valuesByDeal.get(v.deal_id) ?? {};
+          bucket[`cf_${v.custom_field_id}`] = v.value;
+          valuesByDeal.set(v.deal_id, bucket);
+        }
+      }
+
+      const enhancedDeals = (dealsData || []).map((deal: any) => ({
+        ...deal,
+        ...(valuesByDeal.get(deal.id) ?? {}),
+        // Owner = the deal's assigned employee; falls back to the linked
+        // customer's assigned employee when the deal itself has none.
+        _dealOwner: deal.assignee?.full_name ?? nameOf(deal.contact?.employee_id),
+        _dealCollaborators: (Array.isArray(deal.collaborator_ids) ? deal.collaborator_ids : [])
+          .map((id: string) => nameOf(id))
+          .filter(Boolean)
+          .join(", "),
+      }));
       return enhancedDeals as Deal[];
     },
     [supabase, scope.apply, scope.key],
