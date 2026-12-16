@@ -15,6 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { PERMISSIONS } from "@/lib/auth/permissions-registry";
+import { DesktopAlertsToggle } from "@/components/layout/desktop-alerts-toggle";
 
 const CATEGORIES: { key: string; label: string; desc: string; right: string }[] = [
   {
@@ -136,6 +137,13 @@ export function NotificationPreferencesPanel() {
           })}
         </div>
       )}
+
+      {/* How alerts reach this browser, as opposed to which alerts they are.
+          Shown whatever the role's rights: it governs delivery of everything
+          above, and of anything granted later. */}
+      <div className="mt-6 rounded-md border border-border px-4">
+        <DesktopAlertsToggle />
+      </div>
     </SettingsPanel>
   );
 }

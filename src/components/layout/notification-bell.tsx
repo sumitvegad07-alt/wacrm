@@ -1,24 +1,20 @@
 "use client";
 
-// In-app notification centre for the web portal. Reads the `notifications` table
-// directly through the browser Supabase client (RLS scopes rows to the signed-in
-// user) and subscribes to Realtime so new notifications appear without a refresh.
-// Server-sent push is a mobile concern; on web this bell IS the delivery surface.
+// In-app notification centre for the web portal: the history list behind the
+// bell icon.
+//
+// It no longer owns a Realtime subscription or a sound. Both now live in
+// notification-stream.tsx, shared with the alert stack — two independent
+// subscribers to the same table meant every alert arriving twice. This file is
+// the dropdown and the unread badge, nothing more.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/navigation";
 import { Bell, CheckCheck } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-
-interface NotificationItem {
-  id: string;
-  category: string;
-  title: string;
-  body: string | null;
-  data: { entity?: string; id?: string } | null;
-  read_at: string | null;
-  created_at: string;
-}
+import {
+  useNotificationStream,
+  type NotificationItem,
+} from "@/components/layout/notification-stream";
 
 const ENTITY_ROUTE: Record<string, string> = {
   lead: "/leads",
@@ -29,6 +25,7 @@ const ENTITY_ROUTE: Record<string, string> = {
   expense: "/expenses",
   payment: "/payments",
   announcement: "/announcements",
+  attendance: "/location-tracking/attendance",
 };
 
 function timeAgo(iso: string): string {
@@ -41,77 +38,11 @@ function timeAgo(iso: string): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-// A short two-note chime synthesised with the Web Audio API (no asset needed).
-// Browsers block audio until the user has interacted with the page; by the time
-// an admin receives a notification they've been clicking around, so it plays.
-// Any failure (blocked autoplay, no AudioContext) is swallowed silently.
-let _audioCtx: AudioContext | null = null;
-function playChime() {
-  try {
-    const Ctx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    _audioCtx = _audioCtx || new Ctx();
-    const ctx = _audioCtx;
-    if (ctx.state === "suspended") ctx.resume().catch(() => {});
-    const now = ctx.currentTime;
-    [880, 1174.7].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      const t = now + i * 0.14;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.24);
-    });
-  } catch {
-    /* audio unavailable — silent */
-  }
-}
-
 export function NotificationBell() {
   const router = useRouter();
-  const [items, setItems] = useState<NotificationItem[]>([]);
+  const { items, unread, markRead } = useNotificationStream();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  const unread = items.filter((n) => !n.read_at).length;
-
-  const load = useCallback(async () => {
-    const supabase = createClient();
-    const { data } = await supabase
-      .from("notifications")
-      .select("id, category, title, body, data, read_at, created_at")
-      .order("created_at", { ascending: false })
-      .limit(30);
-    if (data) setItems(data as NotificationItem[]);
-  }, []);
-
-  // Initial load + Realtime subscription (RLS keeps this to the user's own rows).
-  // A new row arriving over Realtime is a genuinely new notification, so chime.
-  useEffect(() => {
-    load();
-    const supabase = createClient();
-    const channel = supabase
-      .channel("notifications-bell")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications" },
-        () => {
-          playChime();
-          load();
-        },
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [load]);
 
   // Close on outside click.
   useEffect(() => {
@@ -124,18 +55,6 @@ export function NotificationBell() {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, [open]);
-
-  const markRead = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) return;
-    setItems((prev) =>
-      prev.map((n) => (ids.includes(n.id) ? { ...n, read_at: new Date().toISOString() } : n)),
-    );
-    const supabase = createClient();
-    await supabase
-      .from("notifications")
-      .update({ read_at: new Date().toISOString() })
-      .in("id", ids);
-  }, []);
 
   const onItemClick = useCallback(
     (n: NotificationItem) => {

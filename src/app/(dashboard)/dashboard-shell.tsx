@@ -20,6 +20,8 @@ import { KeyboardShortcutsProvider } from "@/components/layout/keyboard-shortcut
 import { TableFilterNavReset } from "@/components/layout/table-filter-nav-reset";
 import { TableToolbarSlotProvider } from "@/components/layout/table-toolbar-slot";
 import { ConfirmProvider } from "@/components/shared/confirm-provider";
+import { NotificationStreamProvider } from "@/components/layout/notification-stream";
+import { AlertStack } from "@/components/layout/alert-stack";
 import {
   NavigationProgressBar,
   NavigationProgressProvider,
@@ -401,7 +403,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               error and getting-started branches, so a provider mounted inside
               would be torn down and remounted as the page settles. */}
           <ConfirmProvider>
-            <DashboardShellInner>{children}</DashboardShellInner>
+            {/* One Realtime subscription on `notifications`, shared by the bell
+                and the alert stack. Out here with the other providers because
+                DashboardShellInner early-returns for its loading and error
+                states, which would tear the subscription down and lose every
+                alert that arrived while the page settled. */}
+            <NotificationStreamProvider>
+              <DashboardShellInner>{children}</DashboardShellInner>
+              {/* Fixed-position, so where it sits in the tree is irrelevant to
+                  the layout — but it must be inside the provider. */}
+              <AlertStack />
+            </NotificationStreamProvider>
           </ConfirmProvider>
         </TableToolbarSlotProvider>
         </NavigationProgressProvider>
