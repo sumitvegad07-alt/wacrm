@@ -9,10 +9,20 @@
 //
 // Two lists, deliberately different:
 //   items — the last 30 rows, the bell's history. Survives a reload.
-//   live  — what arrived while this tab has been open and has not been
-//           dismissed yet. Starts EMPTY on every load: an alert box is for
-//           something happening now. Yesterday's forty punch-ins reopening as
-//           popups on Monday morning would be unusable.
+//   live  — the alert boxes. What arrived while this tab has been open, PLUS
+//           anything still unread from the last few hours when the tab opens.
+//
+// That second half was the bug the punch-in alerts exposed. Reps punch in from
+// 7 AM; an admin who opens the portal at 10 saw the rows sitting in the bell and
+// nothing else — no box, no sound — because `live` started empty on every load
+// and the only thing that ever filled it was a Realtime INSERT arriving in a tab
+// that was already open. The pipeline was healthy the whole time; nobody was
+// watching at the second each row landed.
+//
+// Unbounded re-opening would be the opposite mistake (yesterday's forty punch-ins
+// as popups on Monday), so the seed is bounded three ways: unread only, inside
+// SEED_WINDOW_HOURS, and capped at SEED_MAX. Closing a box now also marks it
+// read, so a box you dismissed does not come back on the next reload.
 
 import {
   createContext,
@@ -58,6 +68,63 @@ const StreamContext = createContext<StreamValue | null>(null);
 // where it does not, it fails silently and the popup still appears.
 // ---------------------------------------------------------------------------
 let _audioCtx: AudioContext | null = null;
+
+/** How far back an unread alert may be and still re-open as a box on load. */
+export const SEED_WINDOW_HOURS = 8;
+/** Most boxes to seed. The stack itself shows 3 and collapses the rest. */
+export const SEED_MAX = 20;
+
+/**
+ * Which of the bell's rows re-open as alert boxes when the portal loads.
+ *
+ * Exported and pure so the three bounds can be tested without a browser, a
+ * Supabase client or a Realtime socket. `rows` arrives newest-first (the query
+ * orders by created_at desc); the result is OLDEST-first, because the stack
+ * shows the last three.
+ */
+export function seedableAlerts(
+  rows: NotificationItem[],
+  nowMs: number = Date.now(),
+): NotificationItem[] {
+  const cutoff = nowMs - SEED_WINDOW_HOURS * 3600 * 1000;
+  return rows
+    .filter((n) => !n.read_at && new Date(n.created_at).getTime() >= cutoff)
+    .slice(0, SEED_MAX)
+    .reverse();
+}
+
+/**
+ * Create and unlock the AudioContext on the user's first click or keypress.
+ *
+ * Without this the sound was a coin flip. A browser starts every AudioContext
+ * suspended until the page has been interacted with, and an admin who lands on a
+ * restored session, reads the dashboard and never clicks has given no gesture —
+ * so the first alert of the day played into a suspended context and was silent.
+ * Resuming inside the alert handler is too late: the resume is itself blocked.
+ * One cheap listener, removed as soon as it has done its job.
+ */
+function primeAudio() {
+  if (typeof window === "undefined") return;
+  const unlock = () => {
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      _audioCtx = _audioCtx || new Ctx();
+      if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {});
+    } catch {
+      /* audio unavailable */
+    }
+  };
+  const once = () => {
+    unlock();
+    window.removeEventListener("pointerdown", once);
+    window.removeEventListener("keydown", once);
+  };
+  window.addEventListener("pointerdown", once);
+  window.addEventListener("keydown", once);
+}
 
 function playAlertSound() {
   try {
@@ -126,6 +193,11 @@ export function NotificationStreamProvider({ children }: { children: React.React
   // code refetched everything so it never noticed, but `live` appends.
   const seen = useRef<Set<string>>(new Set());
 
+  // Seeding happens once per mount, on the FIRST load only. `load()` also runs
+  // after every Realtime INSERT to refresh the bell, and re-seeding there would
+  // resurrect boxes the admin had just closed.
+  const seeded = useRef(false);
+
   const load = useCallback(async () => {
     const supabase = createClient();
     const { data } = await supabase
@@ -133,10 +205,23 @@ export function NotificationStreamProvider({ children }: { children: React.React
       .select("id, category, title, body, data, read_at, created_at")
       .order("created_at", { ascending: false })
       .limit(30);
-    if (data) setItems(data as NotificationItem[]);
+    if (!data) return;
+    const rows = data as NotificationItem[];
+    setItems(rows);
+
+    if (seeded.current) return;
+    seeded.current = true;
+    const recent = seedableAlerts(rows);
+    if (recent.length === 0) return;
+    recent.forEach((n) => seen.current.add(n.id));
+    setLive(recent);
+    // One chime for the batch, not one per alert: twenty punch-ins must not
+    // play twenty overlapping sounds.
+    playAlertSound();
   }, []);
 
   useEffect(() => {
+    primeAudio();
     load();
     const supabase = createClient();
     const channel = supabase
@@ -170,11 +255,24 @@ export function NotificationStreamProvider({ children }: { children: React.React
     await supabase.from("notifications").update({ read_at: at }).in("id", ids);
   }, []);
 
-  const dismiss = useCallback((id: string) => {
-    setLive((prev) => prev.filter((n) => n.id !== id));
-  }, []);
+  // Closing a box is the admin saying "seen", so it marks the row read as well as
+  // removing it. Without that, every reload would seed the same boxes straight
+  // back — the cross would stop meaning anything.
+  const dismiss = useCallback(
+    (id: string) => {
+      setLive((prev) => prev.filter((n) => n.id !== id));
+      markRead([id]);
+    },
+    [markRead],
+  );
 
-  const dismissAll = useCallback(() => setLive([]), []);
+  // Reads `live` directly rather than from inside a setLive updater: React runs an
+  // updater twice in development, and markRead must not fire twice.
+  const dismissAll = useCallback(() => {
+    const unreadIds = live.filter((n) => !n.read_at).map((n) => n.id);
+    setLive([]);
+    if (unreadIds.length) markRead(unreadIds);
+  }, [live, markRead]);
 
   const unread = items.filter((n) => !n.read_at).length;
 
