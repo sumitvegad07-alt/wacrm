@@ -181,7 +181,17 @@ export function ShiftForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+      {/* sm:max-w-4xl, not max-w-2xl. DialogContent defaults to size="sm", which
+          applies the BREAKPOINT-PREFIXED sm:max-w-sm (384px). A plain
+          max-w-2xl is a different variant, so twMerge keeps both and the
+          narrower one still wins above 640px -- which is why asking for a
+          bigger box twice did not produce one. Matching the sm: prefix makes
+          twMerge replace it.
+
+          896px is also deliberate: FORM_GRID_DIALOG only splits into two
+          columns at md (768px), so anything narrower leaves this a single
+          long column however wide the box looks. */}
+      <DialogContent className="sm:max-w-4xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{shiftId ? "Edit Shift" : "Add Shift"}</DialogTitle>
         </DialogHeader>

@@ -208,7 +208,9 @@ export function ShiftAssignDialog({
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      {/* Same sm: prefix rule as shift-form: a plain max-w-* never beats the
+          default size="sm" above 640px. */}
+      <DialogContent className="sm:max-w-2xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Assign “{shift.name}”</DialogTitle>
         </DialogHeader>
