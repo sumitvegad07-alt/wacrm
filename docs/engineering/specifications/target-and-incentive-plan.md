@@ -1,6 +1,22 @@
 # Target & Incentive — internal plan
 
-**Status:** PLAN ONLY. Nothing built.
+> **Superseded in part, 2026-12-18.** The build spec for the **targets half** of this plan is
+> now `target-management-v1.md`. Read that for anything being built; read **this** for the
+> research (§1) and the risk register (§7), which still stand and are not repeated there.
+>
+> Two parts of this document are **stale** and must not be followed:
+> - **§1.1 and §6** say a target can only measure secondary sales "until the DMS exists".
+>   Secondary Sales shipped 2026-11-04, two days after this plan was written, and
+>   `orders.classification` now holds `direct` / `primary` / `secondary` live. Primary and
+>   secondary targets are both buildable today.
+> - **§2.1** proposes eight bespoke per-measure achievement RPCs. The build spec instead
+>   computes achievement through the existing `execute_report` registry, so target figures and
+>   report figures cannot disagree. Reasoning in `target-management-v1.md` §4.2.
+>
+> The **incentive half** of this plan (schemes, slabs, payouts, approval, statements) is
+> unchanged, unbuilt, and remains the plan of record for Phase 2.
+
+**Status:** PLAN ONLY. Nothing built. Targets half → see `target-management-v1.md`.
 **Scope decision (founder, 2026-11-02):** this goes into **the product, for every tenant** —
 unlike the DMS and the extra order statuses, which are one tenant's customisation. It is
 plan-gated like every other module and ships off by default.
