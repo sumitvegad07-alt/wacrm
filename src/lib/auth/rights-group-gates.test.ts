@@ -241,3 +241,39 @@ describe("Reports rights follow the report they unlock", () => {
     ).toEqual([]);
   });
 });
+
+describe("Shift rights appear only where shifts exist", () => {
+  const SECTION = "Mobile App, Location & Attendance";
+
+  // The 2026-12-14 bug in its other direction: a right the admin can never
+  // grant. manage_shifts is referenced by eight RLS policies in
+  // 20261218120000_shift_management.sql, so if it is not offered on the Roles
+  // screen, only owner/admin (who bypass has_permission) can manage a shift
+  // and no custom role ever can.
+  it("offers both rights to a WFA tenant with Multiple Shifts on", () => {
+    const ctx = ctxFor({ wfa: true }, { multi_shift: true });
+    expect(rightVisible(SECTION, "manage_shifts", ctx)).toBe(true);
+    expect(rightVisible(SECTION, "view_team_shifts", ctx)).toBe(true);
+  });
+
+  // The module is OFF for every account today, so this is the case that
+  // actually ships: one company shift, nothing to manage, no tickbox.
+  it("hides both while the module is off", () => {
+    const ctx = ctxFor({ wfa: true }, { multi_shift: false });
+    expect(rightVisible(SECTION, "manage_shifts", ctx)).toBe(false);
+    expect(rightVisible(SECTION, "view_team_shifts", ctx)).toBe(false);
+  });
+
+  it("hides both from a CRM-only tenant even if the flag is somehow set", () => {
+    const ctx = ctxFor({ crm: true }, { multi_shift: true });
+    expect(rightVisible(SECTION, "manage_shifts", ctx)).toBe(false);
+  });
+
+  // View Attendance is sold in every column and must NOT acquire a shift gate:
+  // turning Multiple Shifts off may never take away plain attendance.
+  it("leaves plain attendance rights ungated by the shift module", () => {
+    const ctx = ctxFor({ wfa: true }, { multi_shift: false });
+    expect(rightVisible(SECTION, "view_attendance", ctx)).toBe(true);
+    expect(rightVisible(SECTION, "export_attendance", ctx)).toBe(true);
+  });
+});

@@ -290,6 +290,21 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       { id: PERMISSIONS.FIELD.VIEW_TRACKING_HEALTH, label: "View Tracking Health", gate: { line: "wfa" } },
       { id: PERMISSIONS.FIELD.VIEW_ATTENDANCE, label: "View Attendance" },
       { id: PERMISSIONS.FIELD.EXPORT_ATTENDANCE, label: "Export Attendance" },
+      // Gated on the MODULE, not just the line: with Multiple Shifts off there
+      // is one company shift and nothing to manage, so offering the right
+      // would be a tickbox that changes nothing -- the 2026-12-14 Reports bug.
+      {
+        id: PERMISSIONS.FIELD.MANAGE_SHIFTS,
+        label: "Manage Shifts",
+        gate: { line: "wfa", configModule: "multi_shift" },
+        hint: "Create, edit and archive shifts, and assign them to employees.",
+      },
+      {
+        id: PERMISSIONS.FIELD.VIEW_TEAM_SHIFTS,
+        label: "View Team Shifts",
+        gate: { line: "wfa", configModule: "multi_shift" },
+        hint: "See which shift other employees are on. Everyone can always see their own.",
+      },
       { id: PERMISSIONS.MOBILE.ALLOW_LOGOUT, label: "Allow Mobile Logout" },
     ]
   },

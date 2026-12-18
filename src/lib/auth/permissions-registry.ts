@@ -227,6 +227,13 @@ export const PERMISSIONS = {
     VIEW_TRACKING_HEALTH: 'view_tracking_health',
     VIEW_ATTENDANCE: 'view_attendance',
     EXPORT_ATTENDANCE: 'export_attendance',
+    // Shift Management (Multiple Shifts module). MANAGE covers creating,
+    // editing, archiving and assigning a shift; VIEW_TEAM covers reading
+    // SOMEONE ELSE's assignment. Reading your OWN is never a right — the
+    // mobile app must always be able to show you your own timings, so the
+    // assignments RLS policy admits your own profile_id unconditionally.
+    MANAGE_SHIFTS: 'manage_shifts',
+    VIEW_TEAM_SHIFTS: 'view_team_shifts',
     // Removed 2026-08-30: MANAGE_ATTENDANCE ('manage_attendance') — gated nothing on web or
     // mobile (no attendance-regularization feature exists). Re-add when that feature is built.
   },
