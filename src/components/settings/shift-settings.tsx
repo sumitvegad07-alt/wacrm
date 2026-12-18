@@ -65,7 +65,12 @@ export function shiftHoursLabel(s: {
 export function ShiftSettings() {
   const supabase = createClient();
   const confirm = useConfirm();
-  const { accountId, user } = useAuth();
+  // profile.id, NOT user.id. shifts.created_by and
+  // employee_shift_assignments.created_by both reference profiles(id), and
+  // user.id is the AUTH id -- a different id space entirely. Passing it made
+  // every save fail on a foreign-key violation, which the form reported only
+  // as "Could not save the shift". Same trap as route assignee_id.
+  const { accountId, profile } = useAuth();
 
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -245,7 +250,7 @@ export function ShiftSettings() {
         open={formOpen}
         onOpenChange={setFormOpen}
         accountId={accountId ?? null}
-        createdBy={user?.id ?? null}
+        createdBy={profile?.id ?? null}
         shiftId={editing?.id ?? null}
         initial={draftFor}
         assignedCount={editing ? (counts[editing.id] ?? 0) : 0}
@@ -256,7 +261,7 @@ export function ShiftSettings() {
         <ShiftAssignDialog
           shift={assigning}
           accountId={accountId ?? null}
-          createdBy={user?.id ?? null}
+          createdBy={profile?.id ?? null}
           onClose={() => setAssigning(null)}
           onChanged={fetchShifts}
         />

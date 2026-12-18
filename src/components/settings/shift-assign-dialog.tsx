@@ -109,7 +109,12 @@ export function ShiftAssignDialog({
     const rows = ((profiles ?? []) as { id: string; full_name: string | null; email: string | null; status: string | null }[])
       // An inactive user has no login and frees their billing seat, so there is
       // nothing to roster.
-      .filter((p) => p.status !== "Inactive")
+      //
+      // Compared lower-cased: production stores "active"/"inactive" in lower
+      // case, so a capitalised "Inactive" matched nothing and would have listed
+      // all 27 inactive users as assignable. Checked against the live column
+      // 2026-12-18 rather than assumed.
+      .filter((p) => (p.status ?? "").toLowerCase() !== "inactive")
       .map((p) => ({
         id: p.id,
         full_name: p.full_name,

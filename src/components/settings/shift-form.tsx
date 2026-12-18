@@ -98,6 +98,15 @@ export function ShiftForm({
       .then(({ data }) => setLists((data ?? []) as { id: string; name: string }[]));
   }, [accountId, open, supabase]);
 
+  // Base UI, NOT Radix. Its Select.Value renders the raw VALUE unless the root
+  // is given an items map, which is why this showed "__inherit__" and then a
+  // bare uuid instead of the list name. Reported from a screenshot 2026-12-18.
+  const holidayItems = useMemo<Record<string, string>>(() => {
+    const out: Record<string, string> = { [INHERIT]: "Use the employee's own list" };
+    for (const l of lists) out[l.id] = l.name;
+    return out;
+  }, [lists]);
+
   // Worked hours, shown live so the admin sees the consequence of the break
   // rather than working it out. Midnight-aware: 22:00–06:00 is eight hours.
   const workedLabel = useMemo(() => {
@@ -145,10 +154,17 @@ export function ShiftForm({
     setSaving(false);
 
     if (error) {
+      // 42P01 is Postgres's "no such table"; PGRST205 is PostgREST failing to
+      // find it in its schema cache. Both mean one thing here: the migration
+      // has not been run on this database yet. A generic "could not save" sent
+      // the founder hunting through the form instead.
+      const missingTable = error.code === "42P01" || error.code === "PGRST205";
       toast.error(
         error.code === "23505"
           ? "A shift with that name already exists"
-          : "Could not save the shift",
+          : missingTable
+            ? "Shift Management is not set up on this database yet — the shift tables still need to be created."
+            : `Could not save the shift: ${error.message ?? "unknown error"}`,
       );
       return;
     }
@@ -165,7 +181,7 @@ export function ShiftForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{shiftId ? "Edit Shift" : "Add Shift"}</DialogTitle>
         </DialogHeader>
@@ -270,9 +286,11 @@ export function ShiftForm({
             </div>
           </div>
 
+          <FormGrid variant="dialog">
           <div className="grid gap-1.5">
             <Label htmlFor="shift-holidays">Holiday list</Label>
             <Select
+              items={holidayItems}
               value={d.holiday_list_id ?? INHERIT}
               onValueChange={(v) =>
                 setD((p) => ({ ...p, holiday_list_id: v === INHERIT ? null : v }))
@@ -308,6 +326,7 @@ export function ShiftForm({
               against a forgotten punch-out. Leave blank for the company default.
             </p>
           </div>
+          </FormGrid>
         </div>
 
         <DialogFooter>
