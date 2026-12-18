@@ -5,9 +5,20 @@
  *   Absent · Short Present · Late Start · Early Leaving · Present ·
  *   On Leave · Holiday · Weekly Off · Worked on Leave
  *
- * This is the ONLY thing the shift times are used for. They never gate location tracking: a rep
- * who is punched in is on duty and is tracked whatever the hour. A night-shift visit still shows
- * every track point; it just gets classified against the shift the admin configured.
+ * …and, since Multiple Shifts (2026-12-18), the two numbers on the other side of the same
+ * window: how early the rep punched in and how late they punched out, totalled per month as
+ * Extra Hours. Those are reported ALONGSIDE late/short time and never netted against it — a
+ * founder decision, on the grounds that one combined number hides both facts.
+ *
+ * Classification and extra hours are the only things the shift times are used for. They never
+ * gate location tracking: a rep who is punched in is on duty and is tracked whatever the hour. A
+ * night-shift visit still shows every track point; it just gets classified against the shift the
+ * admin configured.
+ *
+ * The shift being classified against may be the account's single company shift (a bare
+ * `TrackingSettings`, which is every tenant until they turn Multiple Shifts on) or that
+ * employee's own assigned shift (a `ShiftRules` from `shift-rules.ts`). Both are accepted; which
+ * one applies on a given date is resolved in exactly one place, `resolveShiftFor`.
  *
  * Pure functions only (no data fetching) so the same rules can be unit-tested and reused by the
  * daily view, the monthly summary, and anything added later.
@@ -17,6 +28,7 @@
  */
 
 import { shiftBoundsFor, type TrackingSettings } from "./tracking-window";
+import { expectedWorkMinutes, type ShiftRules } from "./shift-rules";
 
 /**
  * A day worked below this fraction of the shift counts as Short Present. 0.75 of a 9-hour shift
@@ -83,6 +95,20 @@ export interface AttendanceDay {
   lateByMinutes: number;
   /** How many minutes early the last punch-out was, past the grace period. 0 when not early. */
   leftEarlyByMinutes: number;
+  /**
+   * How many minutes BEFORE the expected start the first punch-in was. The mirror of
+   * `lateByMinutes`, and deliberately not reduced by the grace period — see the comment at the
+   * calculation.
+   */
+  earlyInMinutes: number;
+  /** How many minutes AFTER the expected end the last punch-out was. Mirror of `leftEarlyByMinutes`. */
+  lateOutMinutes: number;
+  /** `earlyInMinutes + lateOutMinutes`, after the per-day cap. The figure a month totals. */
+  extraMinutes: number;
+  /** What `extraMinutes` would have been uncapped, so an admin can see what was clipped. */
+  uncappedExtraMinutes: number;
+  /** True when the cap clipped this day. Surfaced for review, never silently swallowed. */
+  extraCapped: boolean;
   /** The approved leave covering this day, if any. Null on an ordinary day. */
   leave: AttendanceLeave | null;
   /** The company holiday falling on this day, if any. */
@@ -94,7 +120,14 @@ export interface ComputeAttendanceInput {
   sessions: AttendanceSession[];
   /** The calendar day being classified. */
   day: Date;
-  settings: TrackingSettings;
+  /**
+   * The rules this day is judged against.
+   *
+   * A `ShiftRules` when the tenant has Multiple Shifts on, a bare `TrackingSettings` otherwise.
+   * Both must keep working: a tenant with the feature off never produces a `ShiftRules`, and
+   * demanding one here would have meant touching every existing caller.
+   */
+  settings: TrackingSettings | ShiftRules;
   /** "Now" — injected for testability. Defaults to Date.now(). */
   nowMs?: number;
   /**
@@ -115,6 +148,52 @@ export interface ComputeAttendanceInput {
 }
 
 const ms = (iso: string) => new Date(iso).getTime();
+
+/** The shift's own per-day extra cap, or no cap at all for a bare TrackingSettings. */
+function capFor(settings: TrackingSettings | ShiftRules): number {
+  return "maxExtraMinutesPerDay" in settings
+    ? settings.maxExtraMinutesPerDay
+    : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Minutes the employee owes: the shift span, less any unpaid break.
+ *
+ * Only a `ShiftRules` knows about breaks. A bare `TrackingSettings` owes the whole span, which
+ * is how every account behaved before Multiple Shifts and must keep behaving.
+ */
+function owedMinutes(settings: TrackingSettings | ShiftRules, spanMinutes: number): number {
+  return "breakMinutes" in settings ? expectedWorkMinutes(settings) : spanMinutes;
+}
+
+/**
+ * Apply the per-day cap on extra time.
+ *
+ * A forgotten punch-out, or a mistaken 04:00 punch-in, would otherwise add fifteen hours to
+ * somebody's month — and that figure goes on to inform overtime and bonus decisions. Clipping
+ * it while SAYING it was clipped is the only honest option: counting it silently is wrong, and
+ * dropping it silently hides real work. The uncapped figure is kept so an admin reviewing the
+ * flag can see what actually happened.
+ */
+function applyExtraCap(
+  uncapped: number,
+  cap: number,
+): { extraMinutes: number; uncappedExtraMinutes: number; extraCapped: boolean } {
+  return {
+    extraMinutes: Math.min(uncapped, cap),
+    uncappedExtraMinutes: uncapped,
+    extraCapped: uncapped > cap,
+  };
+}
+
+/** Zeroed extra-time fields, for the branches where no extra can have been earned. */
+const NO_EXTRA = {
+  earlyInMinutes: 0,
+  lateOutMinutes: 0,
+  extraMinutes: 0,
+  uncappedExtraMinutes: 0,
+  extraCapped: false,
+} as const;
 
 /** Classify one rep's one day. */
 export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceDay {
@@ -140,6 +219,7 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
     stillOnDuty: false,
     lateByMinutes: 0,
     leftEarlyByMinutes: 0,
+    ...NO_EXTRA,
     leave,
     holidayName,
   };
@@ -197,6 +277,15 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
       stillOnDuty,
       lateByMinutes: 0,
       leftEarlyByMinutes: 0,
+      // There is no shift to be early or late against, so the whole thing is extra — which is
+      // also the honest reading: every minute worked on a day off is time nobody owed. Still
+      // skipped when the punch-out is missing, because that duration was capped at midnight
+      // rather than measured.
+      earlyInMinutes: 0,
+      lateOutMinutes: 0,
+      ...(missingPunchOut || stillOnDuty
+        ? { extraMinutes: 0, uncappedExtraMinutes: workedMinutes, extraCapped: false }
+        : applyExtraCap(workedMinutes, capFor(settings))),
       leave,
       holidayName,
     };
@@ -210,7 +299,11 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
   // back. A quarter day carries no position (there is no "which quarter"), so the end is pulled in
   // for the hours calculation but Early Leaving is not judged at all rather than guessed at.
   const leaveFraction = leave ? LEAVE_DAY_VALUE[leave.weightage] : 0;
-  const expectedMinutes = Math.max(0, Math.round(durationMinutes * (1 - leaveFraction)));
+  // `owedMinutes` takes the unpaid break off the span. Without it, a 10:00–19:00 shift with a
+  // one-hour lunch would owe 9 hours, and everyone taking that lunch would drift towards Short
+  // Present for doing exactly what the company asked.
+  const owed = owedMinutes(settings, durationMinutes);
+  const expectedMinutes = Math.max(0, Math.round(owed * (1 - leaveFraction)));
   const shiftMs = endMs - startMs;
   const effectiveStartMs = leave?.weightage === "first_half" ? startMs + shiftMs * 0.5 : startMs;
   const effectiveEndMs =
@@ -236,6 +329,13 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
       stillOnDuty,
       lateByMinutes: 0,
       leftEarlyByMinutes: 0,
+      // Same reasoning as a weekly off: the employee owed nothing today, so there is no window
+      // to measure against and every minute worked is extra.
+      earlyInMinutes: 0,
+      lateOutMinutes: 0,
+      ...(missingPunchOut || stillOnDuty
+        ? { extraMinutes: 0, uncappedExtraMinutes: workedMinutes, extraCapped: false }
+        : applyExtraCap(workedMinutes, capFor(settings))),
       leave,
       holidayName,
     };
@@ -260,6 +360,31 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
     }
   }
 
+  // Early punch-in — the mirror of Late Start, and one of the two numbers this engine never had.
+  //
+  // Grace is deliberately NOT applied. Grace is leeway for arriving LATE; subtracting it here
+  // would erase any early arrival smaller than the grace window, so a rep who punches in at
+  // 23:58 for a 00:00 shift on a 15-minute grace would be credited nothing. Measured against the
+  // leave-adjusted start, so first-half leave does not make a 13:25 arrival look hours early.
+  const earlyInMs = effectiveStartMs - ms(firstPunchIn);
+  const earlyInMinutes = earlyInMs > 0 ? Math.round(earlyInMs / 60000) : 0;
+
+  // Late punch-out — the mirror of Early Leaving. Skipped while still on duty (the shift simply
+  // is not over yet) and when the punch-out is missing (an auto-closed day has an end time
+  // nobody chose, so there is nothing to measure from).
+  let lateOutMinutes = 0;
+  if (lastPunchOut && !stillOnDuty && !missingPunchOut) {
+    const lateOutMs = ms(lastPunchOut) - effectiveEndMs;
+    if (lateOutMs > 0) lateOutMinutes = Math.round(lateOutMs / 60000);
+  }
+
+  // A day whose punch-out the system invented contributes nothing, however early the rep came
+  // in: crediting the early half of a day we could not measure the end of would put a number
+  // into an overtime total that nobody can stand behind.
+  const extra = missingPunchOut
+    ? { extraMinutes: 0, uncappedExtraMinutes: earlyInMinutes + lateOutMinutes, extraCapped: false }
+    : applyExtraCap(earlyInMinutes + lateOutMinutes, capFor(settings));
+
   // Short Present — worked well under the hours actually owed. Not judged mid-shift, for the same
   // reason: the hours aren't in yet. Also not judged when the punch-out is missing, because
   // the worked total is then an artefact of where midnight fell, not of what the rep did.
@@ -279,6 +404,9 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
     stillOnDuty,
     lateByMinutes,
     leftEarlyByMinutes,
+    earlyInMinutes,
+    lateOutMinutes,
+    ...extra,
     leave,
     holidayName,
   };

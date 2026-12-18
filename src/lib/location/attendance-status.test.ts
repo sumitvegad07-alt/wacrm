@@ -9,6 +9,7 @@ import {
   type AttendanceSession,
 } from "./attendance-status";
 import { DEFAULT_TRACKING, type TrackingSettings } from "./tracking-window";
+import type { ShiftRules } from "./shift-rules";
 
 // A fixed local day so the tests don't drift with the machine's timezone. Every helper below
 // builds LOCAL dates, matching the code under test (which compares against local shift times).
@@ -379,5 +380,154 @@ describe("computeAttendanceDay — leave, holidays and weekly offs", () => {
       expect(d.leave).toBeNull();
       expect(d.holidayName).toBeNull();
     });
+  });
+});
+
+/* ------------------------------------------------------------- extra hours */
+
+/**
+ * A ShiftRules, which is what a tenant with Multiple Shifts on actually passes. The plain
+ * `shift()` helper above returns a bare TrackingSettings on purpose — both must keep working,
+ * because a tenant with the feature off never produces one of these.
+ */
+const rules = (over: Partial<ShiftRules> = {}): ShiftRules => ({
+  ...shift(),
+  shiftId: "s-1",
+  shiftName: "Test Shift",
+  breakMinutes: 0,
+  maxExtraMinutesPerDay: 240,
+  holidayListId: null,
+  ...over,
+});
+
+/** 00:00–06:00, the founder's own example shift. */
+const night = (over: Partial<ShiftRules> = {}): ShiftRules =>
+  rules({ start_time: "00:00", end_time: "06:00", ...over });
+
+describe("computeAttendanceDay — extra hours", () => {
+  // The founder's example, and the case the whole feature exists for.
+  it("credits 2 min early in and 20 min late out across midnight", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(23, 58, -1), ended_at: at(6, 20) }],
+      day: DAY,
+      settings: night(),
+      nowMs: new Date(2026, 7, 8, 20, 0, 0).getTime(),
+    });
+    expect(d.earlyInMinutes).toBe(2);
+    expect(d.lateOutMinutes).toBe(20);
+    expect(d.extraMinutes).toBe(22);
+    expect(d.extraCapped).toBe(false);
+  });
+
+  // Grace is leeway for being LATE. Subtracting it here would erase a genuine early arrival
+  // smaller than the grace window — which is exactly the founder's 2-minute example.
+  it("does not apply grace to early punch-in", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(23, 55, -1), ended_at: at(6, 0) }],
+      day: DAY,
+      settings: night(),
+      nowMs: new Date(2026, 7, 8, 20, 0, 0).getTime(),
+    });
+    expect(d.earlyInMinutes).toBe(5);
+    expect(d.flags).not.toContain("late_start");
+  });
+
+  it("caps the day and says that it capped", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(18, 0, -1), ended_at: at(6, 0) }],
+      day: DAY,
+      settings: night({ maxExtraMinutesPerDay: 60 }),
+      nowMs: new Date(2026, 7, 8, 20, 0, 0).getTime(),
+    });
+    expect(d.uncappedExtraMinutes).toBe(360);
+    expect(d.extraMinutes).toBe(60);
+    expect(d.extraCapped).toBe(true);
+  });
+
+  // A day the system closed at midnight has an end time nobody chose, so there is nothing to
+  // measure a late punch-out from and nothing honest to credit.
+  it("credits nothing when the punch-out is missing", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(23, 50, -1), ended_at: at(0, 0), end_reason: "auto_midnight" }],
+      day: DAY,
+      settings: night(),
+      nowMs: new Date(2026, 7, 8, 20, 0, 0).getTime(),
+    });
+    expect(d.extraMinutes).toBe(0);
+    expect(d.flags).toContain("missing_punch_out");
+  });
+
+  it("credits no late-out while still on duty", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(23, 58, -1), ended_at: null }],
+      day: DAY,
+      settings: night(),
+      nowMs: new Date(2026, 7, 8, 3, 0, 0).getTime(),
+    });
+    expect(d.earlyInMinutes).toBe(2);
+    expect(d.lateOutMinutes).toBe(0);
+  });
+
+  // Earliest in and latest out bound the day. A lunch punch-out in the middle must not let
+  // each session earn its own extra.
+  it("uses earliest in and latest out across several sessions", () => {
+    const d = compute([
+      { started_at: at(8, 50), ended_at: at(13, 0) },
+      { started_at: at(14, 0), ended_at: at(18, 10) },
+    ]);
+    expect(d.earlyInMinutes).toBe(10);
+    expect(d.lateOutMinutes).toBe(10);
+    expect(d.extraMinutes).toBe(20);
+  });
+
+  // Approved leave shrinks the day owed, so it must shrink the window extra is measured
+  // against too — otherwise a rep on first-half leave arriving at 13:25 looks 3h 25m early.
+  it("measures early-in against the leave-adjusted start on a first-half leave", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(13, 25), ended_at: at(18, 0) }],
+      day: DAY,
+      settings: rules(),
+      leave: { weightage: "first_half" },
+      nowMs: new Date(2026, 7, 8, 20, 0, 0).getTime(),
+    });
+    expect(d.earlyInMinutes).toBe(5);
+  });
+
+  // No shift applies on a weekly off, so there is no window to be early or late against —
+  // the whole duration is extra.
+  it("counts the whole day as extra on a weekly off", () => {
+    const sunday = new Date(2026, 7, 9);
+    const d = computeAttendanceDay({
+      sessions: [
+        {
+          started_at: new Date(2026, 7, 9, 10, 0, 0).toISOString(),
+          ended_at: new Date(2026, 7, 9, 14, 0, 0).toISOString(),
+        },
+      ],
+      day: sunday,
+      settings: rules({ working_days: [1, 2, 3, 4, 5, 6] }),
+      nowMs: new Date(2026, 7, 9, 20, 0, 0).getTime(),
+    });
+    expect(d.status).toBe("present");
+    expect(d.extraMinutes).toBe(240);
+  });
+
+  it("subtracts the unpaid break from the hours owed", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at(10, 0), ended_at: at(19, 0) }],
+      day: DAY,
+      settings: rules({ start_time: "10:00", end_time: "19:00", breakMinutes: 60 }),
+      nowMs: new Date(2026, 7, 8, 20, 30, 0).getTime(),
+    });
+    expect(d.shiftMinutes).toBe(480);
+  });
+
+  // A tenant with the feature off passes a bare TrackingSettings and must still get a
+  // complete, zeroed set of the new fields rather than undefined.
+  it("returns zeroed extra fields for a plain TrackingSettings", () => {
+    const d = compute([{ started_at: at(8, 50), ended_at: at(18, 10) }]);
+    expect(d.extraMinutes).toBe(20);
+    expect(d.extraCapped).toBe(false);
+    expect(d.uncappedExtraMinutes).toBe(20);
   });
 });
