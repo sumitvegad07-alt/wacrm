@@ -14,6 +14,7 @@ import {
   type RollupSession,
 } from "./attendance-rollup";
 import { DEFAULT_TRACKING, type TrackingSettings } from "./tracking-window";
+import type { ShiftAssignmentRow, StoredShift } from "./shift-rules";
 
 /**
  * August 2026. The 1st is a Saturday and the 2nd a Sunday; there are five Sundays (2, 9, 16, 23,
@@ -499,5 +500,178 @@ describe("edge cases", () => {
     const row = grid()[0];
     expect(row.cells[0].dayOfMonth).toBe(1);
     expect(row.cells[30].dayOfMonth).toBe(31);
+  });
+});
+
+/* --------------------------------------------------- per-employee shifts */
+
+const storedShift = (over: Partial<StoredShift> = {}): StoredShift => ({
+  id: "s-night",
+  name: "Night Dispatch",
+  start_time: "00:00",
+  end_time: "06:00",
+  break_minutes: 0,
+  grace_minutes: 15,
+  working_days: null,
+  holiday_list_id: null,
+  max_extra_minutes_per_day: 240,
+  ...over,
+});
+
+const assign = (
+  from: string,
+  to: string | null,
+  shift: StoredShift = storedShift(),
+): ShiftAssignmentRow => ({ shiftId: shift.id, effectiveFrom: from, effectiveTo: to, shift });
+
+describe("buildAttendanceMatrix — per-employee shifts", () => {
+  // The safety property the whole feature rests on: an account that has not turned Multiple
+  // Shifts on must produce byte-identical output, even with assignment rows present.
+  it("ignores assignments entirely while multi-shift is off", () => {
+    const sessions: RollupSession[] = [
+      { user_id: "u1", started_at: local(10, 10, 0), ended_at: local(10, 19, 0) },
+    ];
+    const without = buildMonthlyGrid(
+      buildAttendanceMatrix(input({ sessions, timezone: MACHINE_TZ })),
+    );
+    const withRows = buildMonthlyGrid(
+      buildAttendanceMatrix(
+        input({
+          sessions,
+          timezone: MACHINE_TZ,
+          employees: [employee({ assignments: [assign("2026-08-01", null)] })],
+        }),
+      ),
+    );
+    expect(withRows).toEqual(without);
+  });
+
+  it("judges an assigned employee against their own shift", () => {
+    // 10:00 start on the company shift would be Late Start at 10:30. On a 10:30-19:30 shift it
+    // is exactly on time, which is the whole point of having two shifts.
+    const sessions: RollupSession[] = [
+      { user_id: "u1", started_at: local(10, 10, 30), ended_at: local(10, 19, 30) },
+    ];
+    const build = (multiShiftEnabled: boolean) =>
+      buildAttendanceMatrix(
+        input({
+          sessions,
+          timezone: MACHINE_TZ,
+          multiShiftEnabled,
+          employees: [
+            employee({
+              assignments: [
+                assign("2026-08-01", null, storedShift({ start_time: "10:30", end_time: "19:30" })),
+              ],
+            }),
+          ],
+        }),
+      ).byEmployee.get("p1")!.get("2026-08-10")!.day;
+
+    // Status alone does not discriminate here -- Late Start is a FLAG, and a full day worked is
+    // "present" either way. The flag is the whole signal, so assert on it.
+    expect(build(false).flags).toContain("late_start");
+    expect(build(true).flags).not.toContain("late_start");
+  });
+
+  it("gives two employees in one month their own shifts", () => {
+    const sessions: RollupSession[] = [
+      { user_id: "u1", started_at: local(10, 10, 0), ended_at: local(10, 19, 0) },
+      { user_id: "u2", started_at: local(10, 13, 0), ended_at: local(10, 22, 0) },
+    ];
+    const m = buildAttendanceMatrix(
+        input({
+          sessions,
+          timezone: MACHINE_TZ,
+          multiShiftEnabled: true,
+          employees: [
+            employee(),
+            employee({
+              profileId: "p2",
+              userId: "u2",
+              name: "Sunil",
+              assignments: [
+                assign("2026-08-01", null, storedShift({ start_time: "13:00", end_time: "22:00" })),
+              ],
+            }),
+          ],
+        }),
+      );
+    const rows = [
+      m.byEmployee.get("p1")!.get("2026-08-10")!.day,
+      m.byEmployee.get("p2")!.get("2026-08-10")!.day,
+    ];
+    // Ravi is on the 10:00-19:00 company shift and worked it; Sunil is on 13:00-22:00 and
+    // worked that. NEITHER is flagged, which is impossible with one company shift: against
+    // 10:00-19:00 Sunil's 13:00 start is three hours late.
+    expect(rows[0].flags).not.toContain("late_start");
+    expect(rows[1].flags).not.toContain("late_start");
+  });
+
+  // The reason assignments carry dates: one month can legitimately hold two shifts.
+  it("switches shift mid-month on the effective date", () => {
+    const sessions: RollupSession[] = [
+      { user_id: "u1", started_at: local(5, 10, 0), ended_at: local(5, 19, 0) },
+      { user_id: "u1", started_at: local(20, 13, 0), ended_at: local(20, 22, 0) },
+    ];
+    const m = buildAttendanceMatrix(
+      input({
+        sessions,
+        timezone: MACHINE_TZ,
+        multiShiftEnabled: true,
+        employees: [
+          employee({
+            assignments: [
+              assign("2026-08-01", "2026-08-14", storedShift({ id: "s-a", start_time: "10:00", end_time: "19:00" })),
+              assign("2026-08-15", null, storedShift({ id: "s-b", start_time: "13:00", end_time: "22:00" })),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(m.byEmployee.get("p1")!.get("2026-08-05")!.shiftName).toBe("Night Dispatch");
+    expect(m.byEmployee.get("p1")!.get("2026-08-05")!.day.status).toBe("present");
+    expect(m.byEmployee.get("p1")!.get("2026-08-20")!.day.status).toBe("present");
+  });
+
+  // A shift's own weekly off must drive the day KIND too, not just the verdict — otherwise the
+  // grid says "working day" while the verdict says "weekly off" for the same cell.
+  it("uses the shift's working days for the day kind", () => {
+    const m = buildAttendanceMatrix(
+      input({
+        timezone: MACHINE_TZ,
+        multiShiftEnabled: true,
+        employees: [
+          employee({
+            // Monday off, Sunday on — the inverse of the company week.
+            assignments: [assign("2026-08-01", null, storedShift({ working_days: [0, 2, 3, 4, 5, 6] }))],
+          }),
+        ],
+      }),
+    );
+    // 3 Aug 2026 is a Monday, 2 Aug a Sunday.
+    expect(m.byEmployee.get("p1")!.get("2026-08-03")!.day.status).toBe("weekly_off");
+    expect(m.byEmployee.get("p1")!.get("2026-08-02")!.day.status).toBe("absent");
+  });
+
+  it("totals capped extra minutes and counts the flagged days", () => {
+    const sessions: RollupSession[] = [
+      // 30 min early, 30 min late = 60 extra, under the 240 cap.
+      { user_id: "u1", started_at: local(10, 9, 30), ended_at: local(10, 19, 30) },
+      // Absurdly early: 9 hours, clipped to the 240-minute cap and flagged.
+      { user_id: "u1", started_at: local(11, 1, 0), ended_at: local(11, 19, 0) },
+    ];
+    const row = buildMonthlyGrid(
+      buildAttendanceMatrix(
+        input({
+          sessions,
+          timezone: MACHINE_TZ,
+          multiShiftEnabled: true,
+          employees: [employee({ assignments: [assign("2026-08-01", null, storedShift({ start_time: "10:00", end_time: "19:00" }))] })],
+        }),
+      ),
+    )[0];
+    expect(row.extraMinutes).toBe(60 + 240);
+    expect(row.flaggedExtraDays).toBe(1);
   });
 });

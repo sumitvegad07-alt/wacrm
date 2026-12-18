@@ -39,6 +39,11 @@ import {
   type LeaveWeightage,
 } from "./attendance-status";
 import type { TrackingSettings } from "./tracking-window";
+import {
+  DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
+  resolveShiftFor,
+  type ShiftAssignmentRow,
+} from "./shift-rules";
 import { classifyDay, eachDay, fromDateKey, toDateKey, type DayKind } from "./working-days";
 
 /* ------------------------------------------------------------------ inputs */
@@ -60,6 +65,15 @@ export interface RollupEmployee {
   workingDays: number[];
   /** `YYYY-MM-DD` → holiday name, from the list assigned to this employee. */
   holidays: ReadonlyMap<string, string>;
+  /**
+   * This employee's shift assignments, in any order.
+   *
+   * Optional, and an absent value means "none" — which is what every caller sees until Multiple
+   * Shifts is switched on, and keeps every existing caller compiling and behaving unchanged.
+   */
+  assignments?: readonly ShiftAssignmentRow[];
+  /** `profiles.holiday_list_id`, the fallback when an assigned shift names no list. */
+  holidayListId?: string | null;
 }
 
 /** A punch session, plus the user it belongs to. */
@@ -89,6 +103,13 @@ export interface RollupInput {
   toKey: string;
   /** "Now" — injected so tests can pin a month boundary. */
   nowMs?: number;
+  /**
+   * `module_settings.multi_shift`. Absent reads false, so a caller that has not been updated
+   * behaves exactly as before: assignment rows, if any, are ignored entirely.
+   */
+  multiShiftEnabled?: boolean;
+  /** `tracking_settings.max_extra_minutes_per_day`, the fallback when a shift names no cap. */
+  accountMaxExtra?: number;
 }
 
 /* ------------------------------------------------------------- day keying */
@@ -189,6 +210,13 @@ export function dayHeading(dateKey: string): {
 export interface MatrixDay {
   kind: DayKind;
   day: AttendanceDay;
+  /**
+   * The shift this day was judged against, e.g. "Night Dispatch" or "Company Shift".
+   *
+   * Carried per DAY, not per employee, because one month can legitimately hold two shifts — so
+   * there is no single correct answer at the employee level.
+   */
+  shiftName: string;
 }
 
 /**
@@ -242,24 +270,62 @@ export function buildAttendanceMatrix(input: RollupInput): AttendanceMatrix {
     });
   }
 
+  const multiShiftEnabled = input.multiShiftEnabled ?? false;
+  const accountMaxExtra = input.accountMaxExtra ?? DEFAULT_MAX_EXTRA_MINUTES_PER_DAY;
+
   const byEmployee = new Map<string, Map<string, MatrixDay>>();
   for (const emp of employees) {
     const holidayKeys = new Set(emp.holidays.keys());
-    const week = { working_days: emp.workingDays };
+    // The employee's OWN settings are the fallback, not the account's: weekly offs were already
+    // per-employee before shifts existed (holiday_lists.weekly_offs, via resolveEmployeeCalendars),
+    // so handing the resolver the bare account settings would undo a per-person weekly off the
+    // moment a shift left its own days blank.
     const employeeSettings: TrackingSettings = { ...settings, working_days: emp.workingDays };
+    const assignments = emp.assignments ?? [];
     const days = new Map<string, MatrixDay>();
+
+    // Resolving is a find over one or two assignments plus an object build, but a 31-day month
+    // across 50 employees would still repeat it 1,550 times for an answer that changes at most
+    // once or twice. Cached on the covering assignment, so the common case — one shift all month
+    // — costs exactly one resolution.
+    const rulesCache = new Map<string, ReturnType<typeof resolveShiftFor>>();
+    const rulesFor = (dayKey: string) => {
+      const covering = multiShiftEnabled
+        ? assignments.find(
+            (a) => a.effectiveFrom <= dayKey && (a.effectiveTo === null || dayKey <= a.effectiveTo),
+          )
+        : undefined;
+      const cacheKey = covering ? covering.shiftId + "|" + covering.effectiveFrom : "__company__";
+      const hit = rulesCache.get(cacheKey);
+      if (hit) return hit;
+      const resolved = resolveShiftFor({
+        dateKey: dayKey,
+        multiShiftEnabled,
+        assignments,
+        settings: employeeSettings,
+        accountMaxExtra,
+        profileHolidayListId: emp.holidayListId ?? null,
+      });
+      rulesCache.set(cacheKey, resolved);
+      return resolved;
+    };
 
     for (const dayKey of dayKeys) {
       if (futureKeys.has(dayKey)) continue;
       const date = fromDateKey(dayKey);
-      const kind = classifyDay(date, week, holidayKeys);
+      const rules = rulesFor(dayKey);
+      // The RESOLVED working days drive the day kind as well as the verdict. Using the
+      // employee's own here while the verdict used the shift's would let the grid call a cell a
+      // working day while the verdict beside it called the same cell a weekly off.
+      const kind = classifyDay(date, { working_days: rules.working_days }, holidayKeys);
       days.set(dayKey, {
         kind,
+        shiftName: rules.shiftName,
         day: computeAttendanceDay({
           sessions: sessionsByUserDay.get(`${emp.userId}|${dayKey}`) ?? [],
           day: date,
-          settings: employeeSettings,
-          workingDays: emp.workingDays,
+          settings: rules,
+          workingDays: rules.working_days,
           leave: leaveByKey.get(`${emp.profileId}|${dayKey}`) ?? null,
           holidayName: emp.holidays.get(dayKey) ?? null,
           nowMs,
@@ -449,6 +515,19 @@ export interface MonthlyRow {
   leave: number;
   holidays: number;
   weeklyOffs: number;
+  /**
+   * Total EXTRA minutes over the range — early punch-in plus late punch-out, each day already
+   * capped. The founder's "Extra/bonus hours" figure.
+   *
+   * Deliberately NOT netted against late or short time: a single combined number hides both that
+   * the employee was late at all and how much extra they really did. The page shows the two side
+   * by side and lets the admin decide whether to offset them.
+   */
+  extraMinutes: number;
+  /** What `extraMinutes` would have been with no daily cap, for the review tooltip. */
+  uncappedExtraMinutes: number;
+  /** Days where the cap clipped the figure — each one an admin should eyeball. */
+  flaggedExtraDays: number;
 }
 
 /**
@@ -502,6 +581,9 @@ export function buildMonthlyGrid(matrix: AttendanceMatrix): MonthlyRow[] {
       leave: 0,
       holidays: 0,
       weeklyOffs: 0,
+      extraMinutes: 0,
+      uncappedExtraMinutes: 0,
+      flaggedExtraDays: 0,
     };
 
     for (const dateKey of matrix.dayKeys) {
@@ -536,6 +618,10 @@ export function buildMonthlyGrid(matrix: AttendanceMatrix): MonthlyRow[] {
       // Summed from the leave itself, not from the status, so a half day counts as half rather
       // than as a whole day off — the day it half-covers is still Absent if nobody turned up.
       if (day.leave) row.leave += LEAVE_DAY_VALUE[day.leave.weightage] ?? 0;
+
+      row.extraMinutes += day.extraMinutes;
+      row.uncappedExtraMinutes += day.uncappedExtraMinutes;
+      if (day.extraCapped) row.flaggedExtraDays++;
     }
 
     // Half days sum in 0.5 steps, and raw float arithmetic would otherwise print 2.4499999999 in
