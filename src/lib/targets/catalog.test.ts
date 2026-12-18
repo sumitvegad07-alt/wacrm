@@ -1,0 +1,97 @@
+import { describe, it, expect } from "vitest";
+import {
+  TARGET_TYPES,
+  availableTargetTypes,
+  buildTargetFilters,
+  targetLabel,
+  targetTypeById,
+} from "./catalog";
+
+describe("target catalogue", () => {
+  it("covers every type the founder asked for", () => {
+    const ids = TARGET_TYPES.map((t) => t.id);
+    for (const id of [
+      "product_quantity",
+      "product_amount",
+      "category_quantity",
+      "category_amount",
+      "subcategory_quantity",
+      "subcategory_amount",
+      "order_count",
+      "order_amount",
+      "secondary_amount",
+      "secondary_count",
+      "visit_count",
+    ]) {
+      expect(ids, `missing ${id}`).toContain(id);
+    }
+  });
+
+  // THE FAN-OUT RULE. Grouping or filtering by product or category joins
+  // order_items, which repeats the ORDER total on every line. A target using
+  // net_amount there would multiply its own figure by the number of lines.
+  it("uses item-level measures for every product and category type", () => {
+    for (const t of TARGET_TYPES) {
+      if (!t.narrowBy) continue;
+      expect(t.measureKey.startsWith("item_"), `${t.id} uses ${t.measureKey}`).toBe(true);
+    }
+  });
+
+  // The founder's own distinction: an order is placed, a sale is delivered.
+  it("keeps orders and delivered sales on different modules", () => {
+    expect(targetTypeById("order_amount")!.module).toBe("order");
+    expect(targetTypeById("sales_amount")!.module).toBe("sales");
+  });
+
+  it("hides secondary-sales types until secondary sales is configured", () => {
+    const off = availableTargetTypes({ secondarySalesEnabled: false }).map((t) => t.id);
+    expect(off).not.toContain("secondary_amount");
+    expect(off).not.toContain("secondary_count");
+    // The ordinary ones are untouched.
+    expect(off).toContain("order_amount");
+
+    const on = availableTargetTypes({ secondarySalesEnabled: true }).map((t) => t.id);
+    expect(on).toContain("secondary_amount");
+  });
+
+  it("gives every type a unique id", () => {
+    expect(new Set(TARGET_TYPES.map((t) => t.id)).size).toBe(TARGET_TYPES.length);
+  });
+});
+
+describe("buildTargetFilters", () => {
+  it("stores the narrowing value under its registry filter key", () => {
+    const t = targetTypeById("category_amount")!;
+    expect(buildTargetFilters(t, "Beverages")).toEqual({ product_category: "Beverages" });
+  });
+
+  it("keeps a fixed filter even with no narrowing", () => {
+    const t = targetTypeById("secondary_count")!;
+    expect(buildTargetFilters(t, null)).toEqual({ sales_type: "secondary" });
+  });
+
+  it("stores nothing for an account-wide type", () => {
+    expect(buildTargetFilters(targetTypeById("order_count")!, null)).toEqual({});
+  });
+
+  // The database refuses these outright; the UI must never try.
+  it("never emits user or date_range", () => {
+    for (const t of TARGET_TYPES) {
+      const f = buildTargetFilters(t, "x");
+      expect(Object.keys(f)).not.toContain("user");
+      expect(Object.keys(f)).not.toContain("date_range");
+    }
+  });
+});
+
+describe("targetLabel", () => {
+  it("names the narrowing so the row reads on its own", () => {
+    expect(targetLabel(targetTypeById("category_amount")!, "Beverages")).toBe(
+      "Value in a category — Beverages",
+    );
+  });
+
+  it("leaves an account-wide type alone", () => {
+    expect(targetLabel(targetTypeById("order_count")!, null)).toBe("Number of orders");
+  });
+});
