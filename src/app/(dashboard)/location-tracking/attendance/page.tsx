@@ -51,6 +51,12 @@ import {
 } from "@/lib/location/attendance-rollup";
 import { ScreenAccessDenied } from "@/components/location-tracking/screen-access-denied";
 import { listApprovedLeaveDays, resolveEmployeeCalendars } from "@/lib/leave/api";
+import {
+  DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
+  resolveShiftFor,
+  type ShiftAssignmentRow,
+  type StoredShift,
+} from "@/lib/location/shift-rules";
 import { matchesColumnFilters } from "@/lib/table/match-filters";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +93,15 @@ type MonthlyTableRow = MonthlyRow & { cellByKey: Map<string, MonthlyCell> } & Re
 const dayColumnId = (dateKey: string) => `d${dateKey.slice(8, 10)}`;
 
 export default function UserAttendancePage() {
-  const { accountId, hasPermission } = useAuth();
+  const { accountId, hasPermission, isModuleEnabled } = useAuth();
+  // Minutes as "7h 20m". Hours alone would round 20 minutes of overtime to
+  // "0h", and the founder's own example is a 2-minute early punch-in.
+  const formatExtra = (mins: number): string => {
+    if (mins <= 0) return "—";
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
+  };
   const [activeTab, setActiveTab] = useState<TabName>("Punch in");
   const [globalSearch, setGlobalSearch] = useState("");
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -198,12 +212,52 @@ export default function UserAttendancePage() {
     // Weekly offs and holidays are PER EMPLOYEE — they come from the holiday list assigned to
     // each person, because field staff and office staff routinely work different weeks. Both
     // calls fetch the whole month at once, never one query per employee or per day.
+    // Shift assignments for the whole account, in ONE query. Only fetched when
+    // Multiple Shifts is on: with it off there is nothing to resolve and every
+    // employee reads against the one company shift, exactly as before.
+    const multiShift = isModuleEnabled("multi_shift");
     const [approvedLeave, calendars] = await Promise.all([
       listApprovedLeaveDays(accountId, monthFrom, monthTo).catch(() => []),
       resolveEmployeeCalendars(accountId).catch(
         () => new Map<string, { workingDays: number[]; holidays: Map<string, string> }>(),
       ),
     ]);
+
+    // Kept out of the Promise.all above on purpose: a PostgREST builder is a
+    // PromiseLike, not a Promise, so chaining .catch() on it inside the tuple
+    // destroyed the inferred types of approvedLeave and calendars too.
+    let assignmentRows: unknown[] = [];
+    if (multiShift) {
+      const { data: asg } = await supabase
+        .from("employee_shift_assignments")
+        .select(
+          "profile_id, shift_id, effective_from, effective_to, shifts(id, name, start_time, end_time, break_minutes, grace_minutes, working_days, holiday_list_id, max_extra_minutes_per_day)",
+        )
+        .eq("account_id", accountId);
+      assignmentRows = asg ?? [];
+    }
+
+    // profileId -> their assignments, shaped for resolveShiftFor. PostgREST
+    // returns an embedded to-one relationship as an ARRAY, hence shifts[0].
+    const assignmentsByProfile = new Map<string, ShiftAssignmentRow[]>();
+    for (const raw of assignmentRows as {
+      profile_id: string;
+      shift_id: string;
+      effective_from: string;
+      effective_to: string | null;
+      shifts: StoredShift[] | null;
+    }[]) {
+      const shift = raw.shifts?.[0];
+      if (!shift) continue;
+      const list = assignmentsByProfile.get(raw.profile_id) ?? [];
+      list.push({
+        shiftId: raw.shift_id,
+        effectiveFrom: raw.effective_from,
+        effectiveTo: raw.effective_to,
+        shift,
+      });
+      assignmentsByProfile.set(raw.profile_id, list);
+    }
 
     const calendarFor = (profileId: string) =>
       calendars.get(profileId) ?? {
@@ -368,13 +422,28 @@ export default function UserAttendancePage() {
       let earlyLeave = 0;
       let shortPresent = 0;
       let missingPunchOut = 0;
+      let extraMinutes = 0;
+      let cappedExtraDays = 0;
+      const shiftNames = new Set<string>();
       byDay.forEach(sessions => {
         const dayDate = new Date(sessions[0].started_at);
         const key = toDateKey(dayDate);
+        // Each DAY resolves its own shift: one month can hold two, so the
+        // employee has no single answer. With Multiple Shifts off this falls
+        // straight back to employeeSettings and nothing changes.
+        const rules = resolveShiftFor({
+          dateKey: key,
+          multiShiftEnabled: multiShift,
+          assignments: assignmentsByProfile.get(p.id) ?? [],
+          settings: employeeSettings,
+          accountMaxExtra: DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
+          profileHolidayListId: null,
+        });
+        shiftNames.add(rules.shiftName);
         const d = computeAttendanceDay({
           sessions,
           day: dayDate,
-          settings: employeeSettings,
+          settings: rules,
           leave: leaveByKey.get(`${p.id}|${key}`) ?? null,
           holidayName: calendar.holidays.get(key) ?? null,
         });
@@ -382,6 +451,8 @@ export default function UserAttendancePage() {
         if (d.flags.includes('late_start')) lateStart++;
         if (d.flags.includes('early_leaving')) earlyLeave++;
         if (d.status === 'short_present') shortPresent++;
+        extraMinutes += d.extraMinutes;
+        if (d.extraCapped) cappedExtraDays++;
       });
 
       const present = byDay.size;
@@ -397,6 +468,17 @@ export default function UserAttendancePage() {
       return {
         id: p.user_id,
         name: p.full_name || "Unknown",
+        // Extra is reported BESIDE late and short time, never netted against
+        // it: one combined number would hide both how late somebody was and
+        // how much extra they actually did.
+        extraMinutes,
+        cappedExtraDays,
+        shiftName:
+          shiftNames.size === 0
+            ? "Company Shift"
+            : shiftNames.size === 1
+              ? [...shiftNames][0]
+              : `${shiftNames.size} shifts`,
         totalDays: totalWorkingDays,
         present,
         absent,
@@ -570,6 +652,11 @@ export default function UserAttendancePage() {
     }
   ];
 
+  /** Just the fields the two Multiple-Shifts columns read. The rest of this
+   *  file types its rows as `any`; narrowing only these two keeps the new code
+   *  honest without pulling a whole-file refactor into a shift change. */
+  type ShiftCols = { shiftName: string; extraMinutes: number; cappedExtraDays: number };
+
   const usersColumns: ColumnDef<any>[] = [
     {
       id: "name",
@@ -650,7 +737,44 @@ export default function UserAttendancePage() {
           {row.missingPunchOut}
         </span>
       )
-    }
+    },
+    // ── Multiple Shifts only ────────────────────────────────────────────────
+    // Hidden entirely when the module is off: with one company shift the Shift
+    // column reads "Company Shift" on every row and the extra-hours figure has
+    // nothing to compare against.
+    ...(isModuleEnabled("multi_shift")
+      ? [
+          {
+            id: "shiftName",
+            label: "Shift",
+            type: "text" as const,
+            render: (row: ShiftCols) => (
+              <span className="whitespace-nowrap">{row.shiftName}</span>
+            ),
+          },
+          {
+            // The founder's "Extra/bonus hours": early punch-in plus late
+            // punch-out, each day already capped. Sits BESIDE Late Start and
+            // Short Present rather than being netted against them.
+            id: "extraMinutes",
+            label: "Extra Hours",
+            type: "text" as const,
+            render: (row: ShiftCols) => (
+              <span
+                className={`block text-right ${row.extraMinutes > 0 ? 'font-semibold text-success' : ''}`}
+                title={
+                  row.cappedExtraDays > 0
+                    ? `${row.cappedExtraDays} ${row.cappedExtraDays === 1 ? 'day was' : 'days were'} capped at the daily limit — worth checking for a missed punch-out.`
+                    : undefined
+                }
+              >
+                {formatExtra(row.extraMinutes)}
+                {row.cappedExtraDays > 0 ? ' *' : ''}
+              </span>
+            ),
+          },
+        ]
+      : []),
   ];
 
   /**
