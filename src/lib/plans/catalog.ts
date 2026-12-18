@@ -122,7 +122,8 @@ export type ModuleKey =
   | "payment"
   | "scheme"
   | "stock"
-  | "service";
+  | "service"
+  | "multi_shift";
 
 export const MODULE_KEYS: readonly ModuleKey[] = [
   "whatsapp",
@@ -137,6 +138,7 @@ export const MODULE_KEYS: readonly ModuleKey[] = [
   "scheme",
   "stock",
   "service",
+  "multi_shift",
 ] as const;
 
 /** Which product line owns each configurable module. */
@@ -148,6 +150,11 @@ export const MODULE_LINE: Record<ModuleKey, ProductLine> = {
   expense: "wfa",
   territory: "wfa",
   reporting_hierarchy: "wfa",
+  // Punching in and out is sold in every column of the pricing sheet and is
+  // deliberately ungated (see the note in mobile home.tsx). Running SEVERAL
+  // shifts is a different thing: it is workforce management, so it sits on the
+  // WFA line rather than being free with attendance.
+  multi_shift: "wfa",
   // SFA line
   // Route Management (RTM) is sold with SFA, not WFA — see the founder's
   // Pricing, Packages & Plans sheet (2026-09-26). Moved here from the WFA
@@ -172,6 +179,10 @@ const DEFAULT_OFF: ReadonlySet<ModuleKey> = new Set([
   "reporting_hierarchy", // User Hierarchy: Available Soon, ships off
   "scheme", // Scheme Management: opt-in from Catalogue Settings, ships off
   "stock", // Stock Management: opt-in from Catalogue Settings, ships off
+  // Multiple Shifts: opt-in, ships off. One company-wide shift stays the
+  // default behaviour for every existing tenant, which is the whole reason the
+  // feature can be deployed without re-judging anybody's attendance history.
+  "multi_shift",
 ]);
 
 // ── Legacy plan names still present in the DB (pre-migration) ──

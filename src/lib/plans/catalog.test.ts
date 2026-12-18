@@ -54,6 +54,7 @@ describe("plan catalog — allowed modules", () => {
     // 2026-09-26), so a WFA plan cannot switch it on at all.
     expect([...allowedModules("WFA")].sort()).toEqual([
       "expense",
+      "multi_shift",
       "reporting_hierarchy",
       "territory",
     ]);
@@ -93,6 +94,7 @@ describe("plan catalog — default module settings on apply", () => {
       scheme: false,
       stock: false,
       service: false,
+      multi_shift: false,
     });
   });
   it("optional/Available-Soon modules default OFF even when their line is on", () => {
@@ -105,7 +107,15 @@ describe("plan catalog — default module settings on apply", () => {
   it("CRM+SFA defaults every module on except the default-off ones", () => {
     const all = defaultModuleSettings("CRM_SFA");
     for (const k of MODULE_KEYS) {
-      const expected = k !== "route" && k !== "reporting_hierarchy" && k !== "scheme" && k !== "stock" && k !== "service"; // service = FSM line, not on CRM+SFA
+      // service = FSM line, not on CRM+SFA; multi_shift is allowed on the WFA
+      // line that CRM+SFA includes, but ships off like the other opt-ins.
+      const expected =
+        k !== "route" &&
+        k !== "reporting_hierarchy" &&
+        k !== "scheme" &&
+        k !== "stock" &&
+        k !== "service" &&
+        k !== "multi_shift";
       expect(all[k]).toBe(expected);
     }
   });
@@ -176,5 +186,34 @@ describe('FSM product line', () => {
 
   it('prices every plan', () => {
     for (const id of PLAN_IDS) expect(PLAN_PRICE[id]).toBeGreaterThan(0);
+  });
+});
+
+describe("multi_shift (Multiple Shifts)", () => {
+  // Attendance itself is sold in every column of the pricing sheet, but running
+  // SEVERAL shifts is a workforce-management feature, so it rides the WFA line.
+  it("is allowed on a WFA plan", () => {
+    expect(allowedModules("WFA").has("multi_shift")).toBe(true);
+    expect(allowedModules("CRM_WFA").has("multi_shift")).toBe(true);
+  });
+
+  it("is not allowed on a CRM-only plan", () => {
+    expect(allowedModules("CRM").has("multi_shift")).toBe(false);
+  });
+
+  // The whole safety story: an existing tenant must see nothing change on
+  // deploy, and one company-wide shift stays the default for ever.
+  it("ships OFF even where the line allows it", () => {
+    expect(defaultModuleSettings("WFA").multi_shift).toBe(false);
+    expect(defaultModuleSettings("CRM_WFA").multi_shift).toBe(false);
+    expect(defaultModuleSettings("SFA").multi_shift).toBe(false);
+  });
+
+  it("can be switched on by a tenant whose plan allows it", () => {
+    expect(clampModuleSettings("WFA", { multi_shift: true }).multi_shift).toBe(true);
+  });
+
+  it("is forced off for a plan that does not include the line", () => {
+    expect(clampModuleSettings("CRM", { multi_shift: true }).multi_shift).toBe(false);
   });
 });

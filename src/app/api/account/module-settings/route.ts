@@ -42,6 +42,7 @@ const CONFIGURABLE_MODULES = [
   "scheme",
   "stock",
   "service",
+  "multi_shift",
 ] as const;
 
 type ModuleKey = (typeof CONFIGURABLE_MODULES)[number];
@@ -66,6 +67,9 @@ const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   stock: false,
   // Service (FSM) ships OFF — the FSM line is still being built out.
   service: false,
+  // Multiple Shifts ships OFF: one company-wide shift stays the default, which
+  // is what lets this deploy without re-judging anybody's attendance history.
+  multi_shift: false,
 };
 
 function normalizeSettings(raw: unknown): ModuleSettings {

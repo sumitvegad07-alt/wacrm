@@ -88,6 +88,16 @@ export function resolveShiftFor(args: {
   dateKey: string;
   multiShiftEnabled: boolean;
   assignments: readonly ShiftAssignmentRow[];
+  /**
+   * The fallback rules when no shift applies.
+   *
+   * Callers that know the employee pass the EMPLOYEE's effective settings here, not the raw
+   * account ones — `working_days` in particular, because weekly offs were already per-employee
+   * before shifts existed (they come from the holiday list assigned to the person; see
+   * `resolveEmployeeCalendars` and the note in attendance-rollup.ts). The attendance page
+   * already builds exactly that object. Passing the bare account settings instead would quietly
+   * undo a per-person weekly off the moment an admin left a shift's days blank.
+   */
   settings: TrackingSettings;
   accountMaxExtra: number;
   profileHolidayListId: string | null;

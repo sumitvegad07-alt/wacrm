@@ -104,6 +104,7 @@ export interface ModuleSettings {
   scheme: boolean;
   stock: boolean;
   service: boolean;
+  multi_shift: boolean;
 }
 
 const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
@@ -125,6 +126,9 @@ const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   stock: false,
   // Service (FSM) ships OFF - the FSM line is still being built out.
   service: false,
+  // Multiple Shifts ships OFF: one company-wide shift stays the default, which
+  // is what lets this deploy without re-judging anybody's attendance history.
+  multi_shift: false,
 };
 
 function normalizeModuleSettings(raw: unknown): ModuleSettings {
@@ -150,6 +154,9 @@ function normalizeModuleSettings(raw: unknown): ModuleSettings {
     stock: typeof src.stock === 'boolean' ? src.stock : false,
     // Service (FSM) defaults OFF when absent.
     service: typeof src.service === 'boolean' ? src.service : false,
+    // Multiple Shifts defaults OFF when absent, which is every existing
+    // account: that absence is exactly what keeps their attendance unchanged.
+    multi_shift: typeof src.multi_shift === 'boolean' ? src.multi_shift : false,
   };
 }
 
