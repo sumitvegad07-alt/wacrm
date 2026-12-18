@@ -95,6 +95,7 @@ describe("plan catalog — default module settings on apply", () => {
       stock: false,
       service: false,
       multi_shift: false,
+      target: false,
     });
   });
   it("optional/Available-Soon modules default OFF even when their line is on", () => {
@@ -115,7 +116,8 @@ describe("plan catalog — default module settings on apply", () => {
         k !== "scheme" &&
         k !== "stock" &&
         k !== "service" &&
-        k !== "multi_shift";
+        k !== "multi_shift" &&
+        k !== "target";
       expect(all[k]).toBe(expected);
     }
   });

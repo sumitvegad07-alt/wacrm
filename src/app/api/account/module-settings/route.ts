@@ -43,6 +43,7 @@ const CONFIGURABLE_MODULES = [
   "stock",
   "service",
   "multi_shift",
+  "target",
 ] as const;
 
 type ModuleKey = (typeof CONFIGURABLE_MODULES)[number];
@@ -70,6 +71,7 @@ const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   // Multiple Shifts ships OFF: one company-wide shift stays the default, which
   // is what lets this deploy without re-judging anybody's attendance history.
   multi_shift: false,
+  target: false,
 };
 
 function normalizeSettings(raw: unknown): ModuleSettings {

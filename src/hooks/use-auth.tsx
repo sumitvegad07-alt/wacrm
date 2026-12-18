@@ -105,6 +105,7 @@ export interface ModuleSettings {
   stock: boolean;
   service: boolean;
   multi_shift: boolean;
+  target: boolean;
 }
 
 const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
@@ -129,6 +130,9 @@ const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   // Multiple Shifts ships OFF: one company-wide shift stays the default, which
   // is what lets this deploy without re-judging anybody's attendance history.
   multi_shift: false,
+  // Targets ship OFF: no half-empty Target vs Achievement card on a rep's home
+  // screen for an account that has not set any.
+  target: false,
 };
 
 function normalizeModuleSettings(raw: unknown): ModuleSettings {
@@ -157,6 +161,7 @@ function normalizeModuleSettings(raw: unknown): ModuleSettings {
     // Multiple Shifts defaults OFF when absent, which is every existing
     // account: that absence is exactly what keeps their attendance unchanged.
     multi_shift: typeof src.multi_shift === 'boolean' ? src.multi_shift : false,
+    target: typeof src.target === 'boolean' ? src.target : false,
   };
 }
 

@@ -277,3 +277,27 @@ describe("Shift rights appear only where shifts exist", () => {
     expect(rightVisible(SECTION, "export_attendance", ctx)).toBe(true);
   });
 });
+
+describe("Target rights appear only where targets exist", () => {
+  const SECTION = "Mobile App, Location & Attendance";
+
+  it("offers both rights to an SFA tenant with Targets on", () => {
+    const ctx = ctxFor({ sfa: true, wfa: true }, { target: true });
+    expect(rightVisible(SECTION, "manage_targets", ctx)).toBe(true);
+    expect(rightVisible(SECTION, "view_targets", ctx)).toBe(true);
+  });
+
+  // The case that ships: off for every account today.
+  it("hides both while the module is off", () => {
+    const ctx = ctxFor({ sfa: true, wfa: true }, { target: false });
+    expect(rightVisible(SECTION, "manage_targets", ctx)).toBe(false);
+    expect(rightVisible(SECTION, "view_targets", ctx)).toBe(false);
+  });
+
+  // Targets measure order volume and value, so a WFA-only tenant has nothing
+  // to set one against.
+  it("hides both from a WFA-only tenant", () => {
+    const ctx = ctxFor({ wfa: true }, { target: true });
+    expect(rightVisible(SECTION, "manage_targets", ctx)).toBe(false);
+  });
+});

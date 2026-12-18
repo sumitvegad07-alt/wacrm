@@ -305,6 +305,18 @@ export const PERMISSION_GROUPS: PermGroup[] = [
         gate: { line: "wfa", configModule: "multi_shift" },
         hint: "See which shift other employees are on. Everyone can always see their own.",
       },
+      {
+        id: PERMISSIONS.FIELD.MANAGE_TARGETS,
+        label: "Manage Targets",
+        gate: { line: "sfa", configModule: "target" },
+        hint: "Create targets and assign them to employees.",
+      },
+      {
+        id: PERMISSIONS.FIELD.VIEW_TARGETS,
+        label: "View Team Targets",
+        gate: { line: "sfa", configModule: "target" },
+        hint: "See other employees' targets and progress. Everyone can always see their own.",
+      },
       { id: PERMISSIONS.MOBILE.ALLOW_LOGOUT, label: "Allow Mobile Logout" },
     ]
   },

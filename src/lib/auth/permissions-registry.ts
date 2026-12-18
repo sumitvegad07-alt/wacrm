@@ -234,6 +234,12 @@ export const PERMISSIONS = {
     // assignments RLS policy admits your own profile_id unconditionally.
     MANAGE_SHIFTS: 'manage_shifts',
     VIEW_TEAM_SHIFTS: 'view_team_shifts',
+    // Targets. MANAGE covers creating, editing and assigning; VIEW_TEAM covers
+    // reading SOMEONE ELSE's target. Reading your OWN is never a right -- the
+    // mobile home card is the feature, so the targets RLS policy admits your
+    // own employee_id unconditionally.
+    MANAGE_TARGETS: 'manage_targets',
+    VIEW_TARGETS: 'view_targets',
     // Removed 2026-08-30: MANAGE_ATTENDANCE ('manage_attendance') — gated nothing on web or
     // mobile (no attendance-regularization feature exists). Re-add when that feature is built.
   },

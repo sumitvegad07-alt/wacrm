@@ -123,7 +123,8 @@ export type ModuleKey =
   | "scheme"
   | "stock"
   | "service"
-  | "multi_shift";
+  | "multi_shift"
+  | "target";
 
 export const MODULE_KEYS: readonly ModuleKey[] = [
   "whatsapp",
@@ -139,6 +140,7 @@ export const MODULE_KEYS: readonly ModuleKey[] = [
   "stock",
   "service",
   "multi_shift",
+  "target",
 ] as const;
 
 /** Which product line owns each configurable module. */
@@ -155,6 +157,10 @@ export const MODULE_LINE: Record<ModuleKey, ProductLine> = {
   // shifts is a different thing: it is workforce management, so it sits on the
   // WFA line rather than being free with attendance.
   multi_shift: "wfa",
+  // Targets measure SALES work -- order volume, order value, product
+  // categories -- so they ride the SFA line, not WFA. A WFA-only tenant has no
+  // orders to set a target against.
+  target: "sfa",
   // SFA line
   // Route Management (RTM) is sold with SFA, not WFA — see the founder's
   // Pricing, Packages & Plans sheet (2026-09-26). Moved here from the WFA
@@ -183,6 +189,9 @@ const DEFAULT_OFF: ReadonlySet<ModuleKey> = new Set([
   // default behaviour for every existing tenant, which is the whole reason the
   // feature can be deployed without re-judging anybody's attendance history.
   "multi_shift",
+  // Targets ship OFF: an account with no targets set should see no half-empty
+  // Target vs Achievement card on every rep's home screen.
+  "target",
 ]);
 
 // ── Legacy plan names still present in the DB (pre-migration) ──
