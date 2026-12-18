@@ -21,6 +21,7 @@ import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import { AISettingsPanel } from '@/components/settings/ai-settings-panel';
 import { ExpenseTypesSettings } from '@/components/settings/expense-types-settings';
 import { LeaveTypesSettings } from '@/components/settings/leave-types-settings';
+import { ShiftSettings } from '@/components/settings/shift-settings';
 import { ModuleSettingsPanel } from '@/components/settings/module-settings';
 import { DealPipelinesSettings } from '@/components/settings/deal-pipelines-settings';
 import { TerritoryManager } from '@/components/territories/territory-manager';
@@ -90,6 +91,7 @@ function SettingsContent() {
     territories: <TerritoryManager />,
     route: <RouteSettings />,
     attendance_locations: <AttendanceLocationsSettings />,
+    shifts: <ShiftSettings />,
     api: <ApiKeysSettings />,
     module_settings: <ModuleSettingsPanel />,
   };

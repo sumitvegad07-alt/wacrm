@@ -21,6 +21,7 @@ import {
   CalendarOff,
   Bell,
   MapPin,
+  Clock,
   type LucideIcon,
 } from 'lucide-react';
 import { CATALOG_LINES, type SurfaceGate } from '@/lib/plans/surface-gates';
@@ -57,6 +58,7 @@ export const SETTINGS_SECTIONS = [
   'territories',
   'route',
   'attendance_locations',
+  'shifts',
   'module_settings',
 ] as const;
 
@@ -118,6 +120,10 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   expense_types: { id: 'expense_types', label: 'Expense Settings', icon: Wallet, group: 'workspace', gate: { line: 'wfa', configModule: 'expense' }, permission: PERMISSIONS.MASTERS.EDIT_EXPENSE_TYPES },
   territories: { id: 'territories', label: 'Territory', icon: Map, group: 'workspace', gate: { line: 'wfa', configModule: 'territory' }, permission: PERMISSIONS.MASTERS.EDIT_TERRITORIES },
   attendance_locations: { id: 'attendance_locations', label: 'Attendance Locations', icon: MapPin, group: 'workspace', gate: { line: 'wfa' }, permission: PERMISSIONS.MASTERS.EDIT_ATTENDANCE_LOCATIONS },
+  // Gated on the MODULE as well as the line: with Multiple Shifts off there is
+  // one company shift, set from Location & Tracking, and this panel would be an
+  // empty list with no purpose.
+  shifts: { id: 'shifts', label: 'Shift Management', icon: Clock, group: 'workspace', gate: { line: 'wfa', configModule: 'multi_shift' }, permission: PERMISSIONS.FIELD.MANAGE_SHIFTS },
   // ── Admin ──
   api: { id: 'api', label: 'API Settings', icon: KeyRound, group: 'workspace', permission: PERMISSIONS.SETTINGS.MANAGE_API_KEYS },
   module_settings: { id: 'module_settings', label: 'Organization Settings', icon: ToggleRight, group: 'workspace', permission: PERMISSIONS.SETTINGS.MANAGE_ORG },
