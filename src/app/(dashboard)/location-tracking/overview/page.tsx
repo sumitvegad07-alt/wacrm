@@ -8,6 +8,7 @@ import { MapPin, Users, Battery, Activity } from "lucide-react";
 import dynamic from "next/dynamic";
 import type { Point } from "@/components/location-tracking/map-view";
 import { computeFilteredDistanceKm } from "@/lib/location/distance";
+import { deactivatedUserIds } from "@/lib/team/live-staff";
 
 /** Minutes without a ping (during an otherwise active day) before an agent is "gone dark". */
 const STALE_AFTER_MIN = 25;
@@ -43,7 +44,7 @@ export default function LocationTrackingOverviewPage() {
       // Three independent reads, so one wait instead of three. None of them
       // feeds the next — they were simply written in a row, which on Mumbai
       // meant the tiles stayed blank for three full round trips.
-      const [{ data: pings }, { count: visitsCount }, { data: profiles }] = await Promise.all([
+      const [{ data: allPings }, { count: visitsCount }, { data: profiles }] = await Promise.all([
         // Today's pings, for battery and active agents.
         supabase
           .from("location_pings")
@@ -57,13 +58,23 @@ export default function LocationTrackingOverviewPage() {
           .select("*", { count: "exact", head: true })
           .gte("check_in_at", startOfDay.toISOString()),
 
-        // Names for the agent list.
-        supabase.from("profiles").select("user_id, full_name"),
+        // Names for the agent list. `status` as well, so a deactivated person's
+        // points can be left out of the tiles and the map.
+        supabase.from("profiles").select("user_id, full_name, status"),
       ]);
 
       const profileMap = new Map(
         (profiles || []).map((p) => [p.user_id, p.full_name]),
       );
+
+      // Someone switched to Inactive in Team > Employees is no longer field staff:
+      // no login, no punch-in, no new pings. The points they sent before being
+      // switched off are still in the table, so without this they kept a pin on
+      // the live map and counted towards "Active Agents" and the battery average.
+      // Records (orders, payments, expenses, reports) still show them — only this
+      // live picture drops them. See lib/team/live-staff.ts.
+      const dropped = deactivatedUserIds(profiles);
+      const pings = allPings?.filter((p) => !dropped.has(p.user_id)) ?? allPings;
 
       let activeAgentsCount = 0;
       let avgBatteryValue = 0;

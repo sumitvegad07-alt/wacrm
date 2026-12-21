@@ -6,6 +6,7 @@ import { useLocationPresence, type LocationStatus } from '@/hooks/use-location-p
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { MapPin, Navigation, SignalHigh, Clock, UserX } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { deactivatedUserIds } from '@/lib/team/live-staff';
 import { PageLayout, PageHeader, StatusBadge } from '@/components/shared';
 import dynamic from 'next/dynamic';
 import type { Point } from '@/components/location-tracking/map-view';
@@ -28,12 +29,19 @@ interface StaffProfile {
   full_name: string | null;
   email: string;
   avatar_url: string | null;
+  status: string | null;
 }
 
 export default function FieldStaffPage() {
   const { accountId } = useAuth();
-  const { entries, getStatus, now } = useLocationPresence(true);
+  const { entries: allEntries, getStatus, now } = useLocationPresence(true);
   const [profiles, setProfiles] = useState<Map<string, StaffProfile>>(new Map());
+  // `user_id`s of people switched to Inactive in Team > Employees. They have no
+  // login and cannot punch in, so they are not field staff any more — but their
+  // last ping is still in the table and kept a pin on this live map labelled
+  // "Field staff". Their orders, payments and expenses are untouched; only this
+  // live view drops them. See lib/team/live-staff.ts.
+  const [deactivated, setDeactivated] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -42,18 +50,23 @@ export default function FieldStaffPage() {
       const supabase = createClient();
       const { data } = await supabase
         .from('profiles')
-        .select('user_id, full_name, email, avatar_url')
+        .select('user_id, full_name, email, avatar_url, status')
         .eq('account_id', accountId);
 
       if (data) {
         const map = new Map<string, StaffProfile>();
         for (const p of data) map.set(p.user_id, p);
         setProfiles(map);
+        setDeactivated(deactivatedUserIds(data));
       }
       setLoading(false);
     };
     fetchProfiles();
   }, [accountId]);
+
+  // Current field staff only. Until the profiles arrive `deactivated` is empty,
+  // so the list shows everyone for a moment rather than briefly showing nobody.
+  const entries = allEntries.filter(([userId]) => !deactivated.has(userId));
 
   // Live positions of every clocked-in field agent, for the map.
   const agentPoints: Point[] = entries.map(([userId, ping]) => ({

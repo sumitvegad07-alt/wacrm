@@ -14,6 +14,8 @@ interface CompanyRow {
   subscription_plan: string | null;
   owner_name: string | null;
   owner_email: string | null;
+  /** Sign-up phone of the main admin. Was in the database but on no screen. */
+  owner_phone: string | null;
   user_count: number;
   /** Users holding a paid seat; deactivated people are not counted. */
   billable_user_count: number;
@@ -72,10 +74,39 @@ export default function CompaniesListPage() {
             {companies.map((c) => (
               <tr key={c.id} className="hover:bg-muted/50">
                 <td className="px-4 py-3 font-mono text-xs font-semibold text-primary">{c.customer_id || "-"}</td>
-                <td className="px-4 py-3 text-foreground font-medium">{c.name}</td>
+                {/* The name is the link. "Manage" has always opened the same
+                    screen, but nobody clicks a button in the last column to
+                    look somebody up — the founder reported he could not see a
+                    new sign-up's phone number or e-mail at all, and the detail
+                    screen that holds them was one unlabelled button away. */}
+                <td className="px-4 py-3">
+                  <Link
+                    href={`/admin/companies/${c.id}`}
+                    className="text-foreground font-medium hover:text-primary hover:underline"
+                    title="Open company details"
+                  >
+                    {c.name}
+                  </Link>
+                </td>
                 <td className="px-4 py-3 text-muted-foreground">
                   {c.owner_name || "Unknown"} <br />
-                  <span className="text-xs">{c.owner_email}</span>
+                  {/* E-mail and phone, both from the sign-up form, so the list
+                      itself answers "how do I contact this new sign-up". */}
+                  {c.owner_email ? (
+                    <a href={`mailto:${c.owner_email}`} className="text-xs hover:text-primary hover:underline">
+                      {c.owner_email}
+                    </a>
+                  ) : (
+                    <span className="text-xs">No email</span>
+                  )}
+                  <br />
+                  {c.owner_phone ? (
+                    <a href={`tel:${c.owner_phone}`} className="text-xs font-medium text-foreground hover:text-primary hover:underline">
+                      {c.owner_phone}
+                    </a>
+                  ) : (
+                    <span className="text-xs italic">No phone</span>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{c.industry || "-"}</td>
                 <td className="px-4 py-3 text-foreground">{c.subscription_plan}</td>
@@ -97,7 +128,7 @@ export default function CompaniesListPage() {
                 </td>
                 <td className="px-4 py-3">
                   <Link href={`/admin/companies/${c.id}`}>
-                    <Button variant="outline" size="sm">Manage</Button>
+                    <Button variant="outline" size="sm">View / Manage</Button>
                   </Link>
                 </td>
               </tr>

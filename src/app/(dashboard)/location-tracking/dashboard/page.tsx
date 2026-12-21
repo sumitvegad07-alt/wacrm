@@ -25,7 +25,7 @@ import { usePermissionGate } from '@/hooks/use-permission-gate';
 import { PageLoader } from '@/components/shared';
 import { ScreenAccessDenied } from '@/components/location-tracking/screen-access-denied';
 import { customerName } from '@/lib/names/party-name';
-
+import { liveStaffOnly } from '@/lib/team/live-staff';
 import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';
 /** Colour for a visit's feedback verdict, so a bad call stands out when scanning the day. */
 function feedbackTone(type: string): string {
@@ -161,12 +161,13 @@ export default function LocationDashboardPage() {
 
   const fetchDashboardData = async () => {
     // 1. Fetch ALL team profiles for this account
-    const { data: allProfiles } = await supabase
+    const { data: allProfilesRaw } = await supabase
       .from('profiles')
       // The role shown is ALWAYS the admin-created one. `account_role` is an internal security
       // value derived from that role's Full Access flag and drives RLS; it is not a label for
       // people, and showing "agent"/"owner" alongside roles the admin actually named was noise.
-      .select('id, user_id, full_name, employee_roles(name)')
+      // `status` so deactivated people can be dropped below.
+      .select('id, user_id, full_name, employee_roles(name), status')
       // Belt and braces alongside RLS, the same as Team > Employees and the
       // Attendance screen: `profiles_select` carried `OR is_superadmin()` until
       // 2026-10-16, and every screen reading profiles without an explicit account
@@ -175,6 +176,14 @@ export default function LocationDashboardPage() {
       // this screen was written; now it is true in the query as well.
       .eq('account_id', accountId)
       .order('full_name');
+
+    // Deactivated people are not on the live feed. Switched to Inactive in
+    // Team > Employees they have no login, cannot punch in and will never send
+    // a ping, so every one of them sat in the Offline list for good — the
+    // panel counted them and an admin scrolled past them to find the rep who
+    // is actually out. Records (orders, payments, expenses, reports) still
+    // show them; this screen is "who is out right now". lib/team/live-staff.ts
+    const allProfiles = liveStaffOnly(allProfilesRaw);
 
     // 2. Fetch active tracking sessions (punched in users)
     const { data: sessions } = await supabase

@@ -14,9 +14,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ChevronLeft, UserCircle2, AlertTriangle, Save, Trash2, ToggleLeft, Wrench, History } from "lucide-react";
+import { ChevronLeft, UserCircle2, AlertTriangle, Save, Trash2, ToggleLeft, Wrench, History, Phone, Mail } from "lucide-react";
 import { revokeLoginsConfirmText } from "@/lib/admin/portal-login-text";
+import { CompanyContactCard } from "@/components/admin/company-contact-card";
 import { displayRoleName, hasFullAccess } from "@/lib/auth/display-role";
+import { occupiesSeat } from "@/lib/billing/seats";
 import { MODULE_KEYS, type ModuleKey } from "@/lib/admin/billing";
 import {
   CUSTOM_FEATURES,
@@ -42,8 +44,16 @@ const TIMELINE_DOT: Record<string, string> = {
 
 interface Member {
   id: string;
+  /** Matches `accounts.owner_user_id`, so the person who signed up is known. */
+  user_id: string | null;
   full_name: string | null;
   email: string;
+  /** Sign-up phone. `mobile` is the separate HR column on the employee record. */
+  phone: string | null;
+  mobile: string | null;
+  designation: string | null;
+  /** `active` / `inactive` / `suspended`. Shown so a dead contact is obvious. */
+  status: string | null;
   /** The admin-created role — this is the only one we ever show. */
   role_name: string | null;
   /** Internal full-access flag. Used for sorting only, never printed. */
@@ -259,6 +269,11 @@ export default function CompanyDetailPage() {
     }
   };
 
+  // Deactivated people still appear in this list — it is the record of who is
+  // on the account, not a live view — but they are labelled, and counted apart
+  // so the number beside "Members" matches the seats being billed.
+  const deactivatedCount = members.filter((m) => !occupiesSeat(m.status)).length;
+
   // The chip shows the admin-created role name. Colour is driven by the
   // internal full-access flag, never by a role name — a tenant can call a
   // role anything, so there is no fixed list to key a palette off.
@@ -301,6 +316,10 @@ export default function CompanyDetailPage() {
           {new Date(company.created_at).toLocaleDateString("en-IN")}
         </p>
       </div>
+
+      {/* How to reach them. First thing on the page, because the commonest
+          reason to open a company is a new sign-up nobody has rung yet. */}
+      <CompanyContactCard account={company} members={members} />
 
       {/* Subscription Settings */}
       <form
@@ -561,6 +580,11 @@ export default function CompanyDetailPage() {
       <div className="bg-card border border-border rounded-xl p-6 space-y-4">
         <h2 className="text-base font-semibold">
           Members ({members.length})
+          {deactivatedCount > 0 && (
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              {members.length - deactivatedCount} active · {deactivatedCount} deactivated
+            </span>
+          )}
         </h2>
         {members.length === 0 ? (
           <p className="text-sm text-muted-foreground">No members found.</p>
@@ -569,18 +593,56 @@ export default function CompanyDetailPage() {
             {members.map((m) => (
               <div
                 key={m.id}
-                className="flex items-center justify-between py-2 border-b border-border last:border-0"
+                className="flex items-start justify-between gap-3 py-2 border-b border-border last:border-0"
               >
-                <div className="flex items-center gap-3">
-                  <UserCircle2 className="h-7 w-7 text-muted-foreground" />
-                  <div>
+                <div className="flex min-w-0 items-start gap-3">
+                  <UserCircle2 className="h-7 w-7 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground">
                       {m.full_name || "(no name)"}
+                      {m.designation && (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {m.designation}
+                        </span>
+                      )}
                     </p>
-                    <p className="text-xs text-muted-foreground">{m.email}</p>
+                    {/* Every member is reachable from here, not just the main
+                        admin: support calls are as often to the person who
+                        actually uses the app. */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <a
+                        href={`mailto:${m.email}`}
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
+                      >
+                        <Mail className="h-3 w-3" />
+                        {m.email}
+                      </a>
+                      {(m.phone || m.mobile) && (
+                        <a
+                          href={`tel:${m.phone || m.mobile}`}
+                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
+                        >
+                          <Phone className="h-3 w-3" />
+                          {m.phone || m.mobile}
+                        </a>
+                      )}
+                    </div>
                   </div>
                 </div>
-                {roleBadge(m)}
+                <div className="flex shrink-0 items-center gap-2">
+                  {/* A deactivated person has no login and does not hold a paid
+                      seat, so ringing them about the account is a waste of a
+                      call. Named here rather than silently hidden: this is the
+                      records side of the screen. See lib/billing/seats.ts. */}
+                  {!occupiesSeat(m.status) && (
+                    <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                      {(m.status ?? "inactive").toLowerCase() === "terminated"
+                        ? "Left"
+                        : "Deactivated"}
+                    </span>
+                  )}
+                  {roleBadge(m)}
+                </div>
               </div>
             ))}
           </div>

@@ -34,6 +34,7 @@ import {
   formatLatLng,
 } from '@/components/location-tracking/point-map-dialog';
 import { ScreenAccessDenied } from '@/components/location-tracking/screen-access-denied';
+import { isLiveStaff } from '@/lib/team/live-staff';
 
 export default function AllLocationsPage() {
   const { accountId, hasPermission } = useAuth();
@@ -95,7 +96,7 @@ export default function AllLocationsPage() {
         battery_pct,
         recorded_at,
         source,
-        profiles ( full_name, employee_roles ( name ) )
+        profiles ( full_name, employee_roles ( name ), status )
       `
       )
       // Trace rows exist only to make distance accurate — one every 15 seconds. They are
@@ -106,7 +107,7 @@ export default function AllLocationsPage() {
     pingsQuery = applyWindow(pingsQuery);
     if (!hasDate) pingsQuery = pingsQuery.limit(500);
 
-    const [{ data: pings }, { data: events }, { data: snaps }, { data: acct }] =
+    const [{ data: pingsRaw }, { data: events }, { data: snaps }, { data: acct }] =
       await Promise.all([
         pingsQuery,
         // Both feed the "why was there no ping" explanation on each row.
@@ -120,6 +121,18 @@ export default function AllLocationsPage() {
         ),
         supabase.from('accounts').select('settings').eq('id', accountId).maybeSingle(),
       ]);
+
+    // Points belonging to a deactivated person are dropped. Switching someone to
+    // Inactive in Team > Employees takes away their login, so from that moment they
+    // are not field staff — but the pings they sent earlier are still in the table and
+    // kept them on this live list with a live-looking "last seen". Their orders,
+    // payments and expenses are untouched. See lib/team/live-staff.ts.
+    //
+    // Kept as null when the query itself failed, so the screen still reads "no data"
+    // rather than clearing the table.
+    const pings = pingsRaw
+      ? pingsRaw.filter((p: any) => isLiveStaff((p.profiles as any)?.status))
+      : pingsRaw;
 
     const intervalMinutes = normalizeTrackingSettings(
       (acct as any)?.settings?.tracking_settings,

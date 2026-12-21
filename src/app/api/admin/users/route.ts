@@ -45,7 +45,12 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from("profiles")
       .select(
-        "id, full_name, email, account_role, is_superadmin, account_id, accounts(name), employee_roles(name)",
+        // `user_id`, `phone`, `mobile`, `designation` and `status` were added
+        // 2026-12-21 for the company detail screen: a new sign-up arrived and
+        // there was no way to ring them from the panel. `user_id` is what
+        // matches `accounts.owner_user_id`, so the person who signed the
+        // company up can be identified rather than guessed from row order.
+        "id, user_id, full_name, email, phone, mobile, designation, status, created_at, account_role, is_superadmin, account_id, accounts(name), employee_roles(name)",
       );
 
     if (accountId) query = query.eq("account_id", accountId);

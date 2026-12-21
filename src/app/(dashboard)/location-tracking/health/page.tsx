@@ -15,6 +15,7 @@ import { ChevronRight, HeartPulse, AlertTriangle, UserCheck, MoonStar, Search } 
 import { computeAgentHealth, LOW_COVERAGE_PCT, type AgentHealth } from "@/lib/location/tracking-health";
 import { ISSUE_CATALOG } from "@/lib/location/tracking-issues";
 import { normalizeTrackingSettings } from "@/lib/location/tracking-window";
+import { liveStaffOnly } from "@/lib/team/live-staff";
 import { computeFilteredDistanceKm, isTrustworthyPing } from "@/lib/location/distance";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissionGate } from "@/hooks/use-permission-gate";
@@ -121,7 +122,7 @@ export default function TrackingHealthPage() {
     const isoEnd = rangeEnd.toISOString();
 
     const [
-      { data: profiles },
+      { data: profilesRaw },
       { data: sessions },
       { data: pings },
       { data: events },
@@ -129,7 +130,8 @@ export default function TrackingHealthPage() {
       { data: devices },
     ] = await Promise.all([
       // Show the admin-created role, never the internal account_role/role values.
-      supabase.from("profiles").select("id, user_id, full_name, employee_roles(name)"),
+      // `status` as well, so deactivated people can be dropped below.
+      supabase.from("profiles").select("id, user_id, full_name, employee_roles(name), status"),
       supabase
         .from("tracking_sessions")
         .select("user_id, started_at, ended_at, end_reason")
@@ -157,6 +159,13 @@ export default function TrackingHealthPage() {
         .order("recorded_at", { ascending: false }),
       supabase.from("employee_devices").select("profile_id, status"),
     ]);
+
+    // Tracking Health is a chase list: every row is something to ask a rep about. A person
+    // switched to Inactive in Team > Employees has no login and no phone to chase, so their
+    // row was a permanent "device not reporting" that never cleared and inflated the
+    // not-punched-in count. Their past orders, payments and expenses are untouched.
+    // See lib/team/live-staff.ts.
+    const profiles = liveStaffOnly(profilesRaw);
 
     // The configured shift decides whether a missing punch-in is "hasn't started yet" (fine) or
     // "shift is underway and nothing is being tracked" (chase it). That judgement only makes

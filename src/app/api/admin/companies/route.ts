@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toErrorResponse } from "@/lib/auth/account";
 import { requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
 import { tallySeats } from "@/lib/billing/seats";
+import { pickMainAdmin } from "@/lib/admin/company-contact";
 
 /**
  * Cross-tenant company list for the superadmin panel.
@@ -27,7 +28,10 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from("accounts")
       .select(
-        "id, customer_id, name, industry, subscription_status, subscription_plan, subscription_expires_at, user_count, addons, deleted_at, created_at, profiles(full_name, email, account_role, status)",
+        // `owner_user_id` and the profile's `user_id`/`phone`/`mobile` were added
+        // 2026-12-21: the list named the main admin but gave no way to reach
+        // them, and the owner was being guessed from row order.
+        "id, customer_id, name, owner_user_id, industry, subscription_status, subscription_plan, subscription_expires_at, user_count, addons, deleted_at, created_at, profiles(user_id, full_name, email, phone, mobile, account_role, status)",
       );
     if (!includeDeleted) query = query.is("deleted_at", null);
 
@@ -37,8 +41,11 @@ export async function GET(req: NextRequest) {
 
     const companies = (data ?? []).map((c: any) => {
       const members = Array.isArray(c.profiles) ? c.profiles : [];
-      const owner =
-        members.find((m: any) => m.account_role === "owner") ?? members[0] ?? null;
+      // `accounts.owner_user_id` is the authority on who signed the company up;
+      // the old `account_role === 'owner'` scan is only the fallback for rows
+      // written before that column was populated. One shared rule with the
+      // company detail screen, so the two can never name different people.
+      const owner = pickMainAdmin(members, c.owner_user_id);
       return {
         id: c.id,
         customer_id: c.customer_id,
@@ -52,6 +59,9 @@ export async function GET(req: NextRequest) {
         deleted_at: c.deleted_at,
         owner_name: owner?.full_name ?? null,
         owner_email: owner?.email ?? null,
+        // From the sign-up form. `mobile` is the separate HR column, used only
+        // when no sign-up phone was captured.
+        owner_phone: owner?.phone ?? owner?.mobile ?? null,
         // Three different numbers. `user_count` is how many people are on the
         // account at all; `billable_user_count` is how many of them hold a paid
         // seat (deactivated people do not — see src/lib/billing/seats.ts), and

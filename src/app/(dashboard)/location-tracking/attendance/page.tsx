@@ -34,6 +34,7 @@ import {
 } from "@/lib/location/attendance-status";
 import { monthWorkingDays, toDateKey } from "@/lib/location/working-days";
 import { rosterOrder } from "@/lib/location/attendance-roster";
+import { liveStaffOnly } from '@/lib/team/live-staff';
 import {
   buildAttendanceMatrix,
   buildDayRollup,
@@ -151,15 +152,25 @@ export default function UserAttendancePage() {
     // (migration 20261016120000), but that policy carried `OR is_superadmin()` until
     // 2026-10-16, and any screen reading profiles without an explicit account filter
     // showed the founder every tenant's staff. Code must not depend on the policy alone.
+    //
+    // `status` is asked for so deactivated people can be dropped. A person
+    // switched to Inactive in Team > Employees cannot log in and cannot punch
+    // in, so their row could only ever read a permanent red "Absent" — and it
+    // pushed working employees off page one, the same complaint the ORDER BY
+    // above was added for. Their orders, payments and expenses are untouched;
+    // only this live roster drops them. See lib/team/live-staff.ts.
     const { data: profilesRaw } = await supabase
       .from('profiles')
-      .select('id, user_id, full_name, avatar_url, email')
+      .select('id, user_id, full_name, avatar_url, email, status')
       .eq('account_id', accountId)
       .order('full_name');
 
-    // Sorted again here so the three tabs cannot disagree, blanks sort last rather than
-    // taking over the first page, and the rule is unit-tested. See lib/location/attendance-roster.ts.
-    const profiles = profilesRaw ? rosterOrder(profilesRaw) : profilesRaw;
+    // Deactivated people out FIRST, then sorted: the three tabs (Punch in, Users,
+    // Days/Monthly) all build from this one array, so filtering here is what keeps
+    // them from disagreeing about who is on the team. Sorted again in JS so blanks
+    // sort last rather than taking over the first page, and so the rule is
+    // unit-tested — see lib/location/attendance-roster.ts.
+    const profiles = profilesRaw ? rosterOrder(liveStaffOnly(profilesRaw)) : profilesRaw;
 
     if (!profiles) {
       setAttendanceData([]);
