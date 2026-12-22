@@ -95,3 +95,25 @@ describe("targetLabel", () => {
     expect(targetLabel(targetTypeById("order_count")!, null)).toBe("Number of orders");
   });
 });
+
+describe("narrowing value kind", () => {
+  // The asymmetry that would silently break these targets: the product filter
+  // compares i.product_id = (...)::uuid -- an ID -- while the category filters
+  // compare a category NAME. Storing a name where an id belongs matches
+  // nothing and the target reads 0 for ever.
+  it("asks for an id for product targets and a name for category targets", () => {
+    expect(targetTypeById("product_amount")!.narrowValueKind).toBe("id");
+    expect(targetTypeById("product_quantity")!.narrowValueKind).toBe("id");
+    expect(targetTypeById("category_amount")!.narrowValueKind).toBe("name");
+    expect(targetTypeById("subcategory_amount")!.narrowValueKind).toBe("name");
+  });
+
+  // Every narrowed type must say which kind it needs; a new one that forgets
+  // would fall back to a guess, and a guess here reads 0 rather than erroring.
+  it("leaves no narrowed type without a value kind", () => {
+    for (const t of TARGET_TYPES) {
+      if (t.narrowBy) expect(t.narrowValueKind, `${t.id} has no narrowValueKind`).toBeTruthy();
+      else expect(t.narrowValueKind).toBeUndefined();
+    }
+  });
+});

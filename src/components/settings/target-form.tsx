@@ -1,0 +1,505 @@
+"use client";
+/**
+ * Create one target and assign it to one or many employees at once.
+ *
+ * The founder asked for "multiple targets creatable and assignable", so the
+ * employee picker is a MULTI-select: an admin sets "Order value, 5 lakh,
+ * December" once and ticks eight people, rather than filling this form eight
+ * times. Each tick becomes its own target row, because a target belongs to one
+ * person -- that is what lets one of the eight be edited later without
+ * touching the other seven.
+ *
+ * PERIOD DATES ARE NEVER TYPED. target_period_bounds() computes them in the
+ * ACCOUNT's timezone, and this form shows the admin exactly which window they
+ * are about to set. A hand-typed "28 Feb" would be wrong one year in four.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { FormGrid } from "@/components/shared/form-grid";
+import { AlertTriangle } from "lucide-react";
+import { toast } from "sonner";
+import {
+  availableTargetTypes,
+  buildTargetFilters,
+  targetLabel,
+  targetTypeById,
+  type TargetType,
+} from "@/lib/targets/catalog";
+
+export interface TargetFormProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  accountId: string | null;
+  createdBy: string | null;
+  secondarySalesEnabled: boolean;
+  employees: { id: string; name: string }[];
+  /** Editing an existing target: only its value and notes may change. */
+  editing: {
+    id: string;
+    label: string;
+    target_value: number;
+    notes: string | null;
+    employeeName: string;
+  } | null;
+  onSaved: () => void;
+}
+
+type PeriodType = "month" | "quarter" | "year";
+
+/** Narrowing options, loaded only for the type that needs them. */
+interface NarrowOption {
+  value: string;
+  label: string;
+}
+
+export function TargetForm({
+  open,
+  onOpenChange,
+  accountId,
+  createdBy,
+  secondarySalesEnabled,
+  employees,
+  editing,
+  onSaved,
+}: TargetFormProps) {
+  const supabase = createClient();
+  const types = useMemo(
+    () => availableTargetTypes({ secondarySalesEnabled }),
+    [secondarySalesEnabled],
+  );
+
+  const [typeId, setTypeId] = useState<string>("order_amount");
+  const [narrowValue, setNarrowValue] = useState<string>("");
+  const [narrowOptions, setNarrowOptions] = useState<NarrowOption[]>([]);
+  const [narrowLoading, setNarrowLoading] = useState(false);
+  const [periodType, setPeriodType] = useState<PeriodType>("month");
+  const [anchor, setAnchor] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [bounds, setBounds] = useState<{ start: string; end: string } | null>(null);
+  const [value, setValue] = useState("");
+  const [notes, setNotes] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  const type: TargetType | undefined = targetTypeById(typeId);
+
+  // Reset to a clean draft each time the dialog opens, so yesterday's half
+  // filled form is never silently re-submitted.
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      setValue(String(editing.target_value));
+      setNotes(editing.notes ?? "");
+      return;
+    }
+    setTypeId("order_amount");
+    setNarrowValue("");
+    setPeriodType("month");
+    setAnchor(new Date().toISOString().slice(0, 10));
+    setValue("");
+    setNotes("");
+    setPicked([]);
+  }, [open, editing]);
+
+  // The exact window, from the database, in the account's timezone.
+  useEffect(() => {
+    if (!open || !accountId || editing) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase.rpc("target_period_bounds", {
+        p_account_id: accountId,
+        p_period_type: periodType,
+        p_anchor: anchor,
+      });
+      if (cancelled) return;
+      const row = Array.isArray(data) ? data[0] : null;
+      if (error || !row) {
+        setBounds(null);
+        return;
+      }
+      setBounds({ start: row.period_start as string, end: row.period_end as string });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, accountId, periodType, anchor, editing, supabase]);
+
+  // Narrowing options: products by ID, categories by NAME. The kind comes from
+  // the catalogue because the two filters genuinely differ -- storing a name
+  // where an id belongs matches nothing and reads 0 for ever.
+  useEffect(() => {
+    if (!open || !accountId || !type?.narrowBy) {
+      setNarrowOptions([]);
+      return;
+    }
+    let cancelled = false;
+    setNarrowLoading(true);
+    void (async () => {
+      let options: NarrowOption[] = [];
+      if (type.narrowBy === "product") {
+        const { data } = await supabase
+          .from("products")
+          .select("id, name")
+          .eq("account_id", accountId)
+          .order("name")
+          .limit(500);
+        options = ((data ?? []) as { id: string; name: string }[]).map((p) => ({
+          value: p.id,
+          label: p.name,
+        }));
+      } else {
+        // A category has parent_id null; a sub-category does not. This is the
+        // distinction the whole category reporting fix exists to restore.
+        const { data } = await supabase
+          .from("product_categories")
+          .select("id, name, parent_id")
+          .eq("account_id", accountId)
+          .order("name")
+          .limit(500);
+        const rows = (data ?? []) as { id: string; name: string; parent_id: string | null }[];
+        const wantParents = type.narrowBy === "product_category";
+        options = rows
+          .filter((c) => (wantParents ? c.parent_id === null : c.parent_id !== null))
+          .map((c) => ({ value: c.name, label: c.name }));
+      }
+      if (cancelled) return;
+      setNarrowOptions(options);
+      setNarrowLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, accountId, type?.narrowBy, supabase]);
+
+  const typeItems = useMemo(
+    () => Object.fromEntries(types.map((t) => [t.id, t.label])),
+    [types],
+  );
+  const narrowItems = useMemo(
+    () => Object.fromEntries(narrowOptions.map((o) => [o.value, o.label])),
+    [narrowOptions],
+  );
+  const periodItems = useMemo(
+    () => ({ month: "Monthly", quarter: "Quarterly", year: "Yearly" }),
+    [],
+  );
+
+  const grouped = useMemo(() => {
+    const g = new Map<string, TargetType[]>();
+    for (const t of types) {
+      const list = g.get(t.group) ?? [];
+      list.push(t);
+      g.set(t.group, list);
+    }
+    return [...g.entries()];
+  }, [types]);
+
+  const numeric = Number(value);
+  const valueOk = value.trim() !== "" && Number.isFinite(numeric) && numeric > 0;
+  const narrowOk = !type?.narrowBy || narrowValue !== "";
+  const canSave = editing
+    ? valueOk
+    : valueOk && narrowOk && picked.length > 0 && bounds !== null && !!type;
+
+  const save = async () => {
+    if (!accountId || !canSave) return;
+    setSaving(true);
+
+    if (editing) {
+      const { error } = await supabase
+        .from("targets")
+        .update({ target_value: numeric, notes: notes.trim() || null })
+        .eq("id", editing.id);
+      setSaving(false);
+      if (error) {
+        toast.error("Could not save the target");
+        return;
+      }
+      toast.success("Target updated");
+      onSaved();
+      return;
+    }
+
+    if (!type || !bounds) {
+      setSaving(false);
+      return;
+    }
+
+    // EVERY ROW CARRIES EVERY KEY. A multi-row PostgREST insert takes its
+    // column list from the UNION of the rows' keys and writes NULL -- not the
+    // column DEFAULT -- wherever a row omits one.
+    const filters = buildTargetFilters(type, narrowValue || null);
+    const label = targetLabel(type, narrowValue ? (narrowItems[narrowValue] ?? narrowValue) : null);
+    const rows = picked.map((employeeId) => ({
+      account_id: accountId,
+      report_module: type.module,
+      measure_key: type.measureKey,
+      filters,
+      label,
+      employee_id: employeeId,
+      period_type: periodType,
+      period_start: bounds.start,
+      period_end: bounds.end,
+      target_value: numeric,
+      notes: notes.trim() || null,
+      created_by: createdBy,
+    }));
+
+    const { error } = await supabase.from("targets").insert(rows);
+    setSaving(false);
+    if (error) {
+      // 23505 is the one-target-per-person-per-measure-per-period rule, which
+      // an admin hits by re-assigning the same target to someone who already
+      // has it. Saying so beats "could not save".
+      const dup = error.code === "23505" || /duplicate key/i.test(error.message);
+      toast.error(
+        dup
+          ? "Someone you picked already has this target for this period. Remove them, or edit their existing target."
+          : "Could not save the target",
+      );
+      return;
+    }
+    toast.success(
+      picked.length === 1 ? "Target assigned" : `Target assigned to ${picked.length} people`,
+    );
+    onSaved();
+  };
+
+  const toggle = (id: string) =>
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* sm:max-w-4xl, matching shift-form: DialogContent defaults to size="sm"
+          which applies a breakpoint-prefixed sm:max-w-sm, and a plain
+          max-w-* is a DIFFERENT twMerge variant, so both would survive and the
+          narrow one would win. */}
+      <DialogContent className="sm:max-w-4xl max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{editing ? "Edit Target" : "New Target"}</DialogTitle>
+        </DialogHeader>
+
+        {editing ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              {editing.label} — {editing.employeeName}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              What is measured and which period it covers cannot be changed, because the progress
+              already recorded against it was measured that way. Delete it and set a new one
+              instead.
+            </p>
+            <FormGrid variant="dialog">
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-value">Target</Label>
+                <Input
+                  id="target-value"
+                  inputMode="decimal"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-notes">Note (optional)</Label>
+                <Input
+                  id="target-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+            </FormGrid>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <FormGrid variant="dialog">
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-type">What to measure</Label>
+                <Select items={typeItems} value={typeId} onValueChange={(v) => setTypeId(v ?? "order_amount")}>
+                  <SelectTrigger id="target-type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {grouped.map(([group, list]) => (
+                      <div key={group}>
+                        <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                          {group}
+                        </p>
+                        {list.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.label}
+                          </SelectItem>
+                        ))}
+                      </div>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {type?.hint && (
+                  <p className="text-xs text-muted-foreground">{type.hint}</p>
+                )}
+              </div>
+
+              {type?.narrowBy && (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="target-narrow">
+                    {type.narrowBy === "product"
+                      ? "Which product"
+                      : type.narrowBy === "product_category"
+                        ? "Which category"
+                        : "Which sub-category"}
+                  </Label>
+                  <Select
+                    items={narrowItems}
+                    value={narrowValue}
+                    onValueChange={(v) => setNarrowValue(v ?? "")}
+                    disabled={narrowLoading || narrowOptions.length === 0}
+                  >
+                    <SelectTrigger id="target-narrow">
+                      <SelectValue placeholder={narrowLoading ? "Loading…" : "Choose…"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {narrowOptions.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {!narrowLoading && narrowOptions.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {type.narrowBy === "product_subcategory"
+                        ? "No sub-categories exist yet. Add one under a category first."
+                        : "Nothing to choose from yet."}
+                    </p>
+                  )}
+                </div>
+              )}
+            </FormGrid>
+
+            <FormGrid variant="dialog">
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-period">Period</Label>
+                <Select
+                  items={periodItems}
+                  value={periodType}
+                  onValueChange={(v) => setPeriodType(v as PeriodType)}
+                >
+                  <SelectTrigger id="target-period">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="month">Monthly</SelectItem>
+                    <SelectItem value="quarter">Quarterly</SelectItem>
+                    <SelectItem value="year">Yearly</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-anchor">Any date inside the period</Label>
+                <Input
+                  id="target-anchor"
+                  type="date"
+                  value={anchor}
+                  onChange={(e) => setAnchor(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {bounds
+                    ? `Covers ${bounds.start} to ${bounds.end}`
+                    : "Working out the exact dates…"}
+                </p>
+              </div>
+            </FormGrid>
+
+            <FormGrid variant="dialog">
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-value">
+                  Target {type?.unit === "currency" ? "amount" : "count"}
+                </Label>
+                <Input
+                  id="target-value"
+                  inputMode="decimal"
+                  placeholder={type?.unit === "currency" ? "e.g. 500000" : "e.g. 50"}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="target-notes">Note (optional)</Label>
+                <Input
+                  id="target-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+            </FormGrid>
+
+            <div className="grid gap-1.5">
+              <Label>
+                Assign to{" "}
+                {picked.length > 0 && (
+                  <span className="text-muted-foreground">
+                    ({picked.length} selected)
+                  </span>
+                )}
+              </Label>
+              {employees.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No active employees to assign to.</p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto rounded-lg border">
+                  {employees.map((e) => (
+                    <label
+                      key={e.id}
+                      className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-muted/50"
+                    >
+                      <Checkbox
+                        checked={picked.includes(e.id)}
+                        onCheckedChange={() => toggle(e.id)}
+                      />
+                      <span className="text-sm">{e.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Everyone ticked gets their own copy of this target, so you can change one person&apos;s
+                number later without touching anybody else&apos;s.
+              </p>
+            </div>
+
+            {type && !type.measureKey.startsWith("item_") && type.narrowBy && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                <span>This target type is misconfigured — tell your developer.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} disabled={!canSave || saving}>
+            {saving ? "Saving…" : editing ? "Save" : "Assign Target"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

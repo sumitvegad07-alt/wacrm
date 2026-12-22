@@ -30,6 +30,14 @@ export interface TargetType {
    * Absent means the target is account-wide for that measure.
    */
   narrowBy?: "product" | "product_category" | "product_subcategory";
+  /**
+   * WHAT KIND of value that filter compares, which is NOT uniform:
+   *   product            -> i.product_id = (...)::uuid   -- an ID
+   *   product_category   -> COALESCE(...name...) = (...)  -- a NAME
+   * Storing the wrong kind matches nothing at all and the target reads 0 for
+   * ever, so the form picks the stored value from this and never guesses.
+   */
+  narrowValueKind?: "id" | "name";
   /** Extra filters always applied. Used to pin a classification. */
   fixedFilters?: Record<string, string>;
   /** Hidden unless secondary sales is configured for the account. */
@@ -77,6 +85,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_product_quantity",
     unit: "number",
     narrowBy: "product",
+    narrowValueKind: "id",
   },
   {
     id: "product_amount",
@@ -86,6 +95,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_net_amount",
     unit: "currency",
     narrowBy: "product",
+    narrowValueKind: "id",
   },
   {
     id: "category_quantity",
@@ -96,6 +106,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_product_quantity",
     unit: "number",
     narrowBy: "product_category",
+    narrowValueKind: "name",
   },
   {
     id: "category_amount",
@@ -106,6 +117,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_net_amount",
     unit: "currency",
     narrowBy: "product_category",
+    narrowValueKind: "name",
   },
   {
     id: "subcategory_quantity",
@@ -115,6 +127,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_product_quantity",
     unit: "number",
     narrowBy: "product_subcategory",
+    narrowValueKind: "name",
   },
   {
     id: "subcategory_amount",
@@ -124,6 +137,7 @@ export const TARGET_TYPES: readonly TargetType[] = [
     measureKey: "item_net_amount",
     unit: "currency",
     narrowBy: "product_subcategory",
+    narrowValueKind: "name",
   },
 
   // ── Sales: the founder's own distinction. "order means simply the order

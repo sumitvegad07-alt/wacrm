@@ -22,6 +22,7 @@ import {
   Bell,
   MapPin,
   Clock,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import { CATALOG_LINES, type SurfaceGate } from '@/lib/plans/surface-gates';
@@ -59,6 +60,7 @@ export const SETTINGS_SECTIONS = [
   'route',
   'attendance_locations',
   'shifts',
+  'targets',
   'module_settings',
 ] as const;
 
@@ -124,6 +126,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   // one company shift, set from Location & Tracking, and this panel would be an
   // empty list with no purpose.
   shifts: { id: 'shifts', label: 'Shift Management', icon: Clock, group: 'workspace', gate: { line: 'wfa', configModule: 'multi_shift' }, permission: PERMISSIONS.FIELD.MANAGE_SHIFTS },
+  targets: { id: 'targets', label: 'Target Management', icon: Target, group: 'workspace', gate: { line: 'sfa', configModule: 'target' }, permission: PERMISSIONS.FIELD.MANAGE_TARGETS },
   // ── Admin ──
   api: { id: 'api', label: 'API Settings', icon: KeyRound, group: 'workspace', permission: PERMISSIONS.SETTINGS.MANAGE_API_KEYS },
   module_settings: { id: 'module_settings', label: 'Organization Settings', icon: ToggleRight, group: 'workspace', permission: PERMISSIONS.SETTINGS.MANAGE_ORG },

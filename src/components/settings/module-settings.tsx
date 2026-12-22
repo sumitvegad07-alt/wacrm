@@ -85,6 +85,7 @@ const MODULE_TOGGLES: { key: keyof ModuleSettings; label: string }[] = [
   // is created AND assigned, every employee still resolves to the one company
   // shift, so an admin can turn it on and look around before committing to it.
   { key: "multi_shift", label: "Enable Multiple Shifts" },
+  { key: "target", label: "Enable Targets" },
 ];
 
 
