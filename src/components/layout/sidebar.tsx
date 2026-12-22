@@ -530,6 +530,12 @@ export function getMenuStructure(
         // Hidden until Multiple Shifts is on, since otherwise the one company
         // shift is set from Location & Tracking and there is nothing to manage.
         { href: "/settings?tab=shifts", label: "Shift Management", icon: Clock, permission: "manage_shifts", line: "wfa", configModule: "multi_shift" },
+        // configModule for the same reason as Shift Management above: `module`
+        // resolves as the PERMISSION view_<module>, and there is no
+        // view_target right. Without this entry the only way to reach Targets
+        // was to already know the ?tab=targets URL -- the screen shipped and
+        // was invisible, which is exactly what the founder hit on 2026-12-22.
+        { href: "/settings?tab=targets", label: "Target Management", icon: Target, permission: "manage_targets", line: "sfa", configModule: "target" },
         ...(!moduleSettings || moduleSettings.payment === true
           ? [{ href: "/settings?tab=payments", label: "Payment Settings", icon: Banknote, permission: "edit_payment_types" }]
           : []),
