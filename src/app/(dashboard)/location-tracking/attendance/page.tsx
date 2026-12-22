@@ -335,11 +335,35 @@ export default function UserAttendancePage() {
       const userSessions = dailySessions.filter(s => s.user_id === p.user_id);
       const dayKey = toDateKey(day);
       const calendar = calendarFor(p.id);
+      // THE DAY'S OWN SHIFT, per employee.
+      //
+      // This passed `shiftSettings` — the flat company shift — for everybody,
+      // and never called resolveShiftFor at all. Only the monthly rollup below
+      // resolved per-employee shifts. So the Punch in tab, which is the default
+      // tab and the one an admin actually looks at every morning, judged a rep
+      // on 22:00–06:00 against 10:00–19:00 and printed "Late Start (11h 55m)"
+      // against a night that was worked exactly to the minute.
+      //
+      // Found 2026-12-22 by putting a real night punch on the founder's own
+      // account and watching this tab still accuse the rep after the embed bug
+      // (shift-assignment-rows.ts) was already fixed. Two independent faults
+      // had to be removed before Multiple Shifts did anything at all, which is
+      // why it looked so thoroughly broken from the outside.
+      const dayRules = resolveShiftFor({
+        dateKey: dayKey,
+        multiShiftEnabled: multiShift,
+        assignments: byProfile.get(p.id) ?? [],
+        settings: shiftSettings,
+        accountMaxExtra: DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
+        profileHolidayListId: null,
+      });
       const attendance = computeAttendanceDay({
         sessions: userSessions,
         day,
-        settings: shiftSettings,
-        workingDays: calendar.workingDays,
+        settings: dayRules,
+        // The shift's own weekly offs win when it declares them; otherwise the
+        // employee's calendar, exactly as resolveShiftFor layers them.
+        workingDays: dayRules.working_days ?? calendar.workingDays,
         leave: leaveByKey.get(`${p.id}|${dayKey}`) ?? null,
         holidayName: calendar.holidays.get(dayKey) ?? null,
       });

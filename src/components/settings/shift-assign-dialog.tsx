@@ -93,6 +93,8 @@ export function ShiftAssignDialog({
   const [saving, setSaving] = useState(false);
   /** The person whose row is mid-change, so only their buttons go quiet. */
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** What the admin has typed into a row's date box but not yet finished. */
+  const [draftDates, setDraftDates] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     if (!accountId) return;
@@ -269,6 +271,41 @@ export function ShiftAssignDialog({
     await onChanged();
   };
 
+  /**
+   * Commit a typed start date, once the admin has finished typing it.
+   *
+   * Does nothing when the date is unchanged or incomplete, so tabbing through
+   * the field is free and a half-typed date is simply ignored rather than
+   * saved.
+   */
+  const commitDate = async (m: Member) => {
+    const typed = draftDates[m.id];
+    if (typed === undefined) return;
+    if (typed === m.currentFrom) {
+      setDraftDates((d) => {
+        const next = { ...d };
+        delete next[m.id];
+        return next;
+      });
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(typed)) {
+      // Put the real value back rather than leaving nonsense on screen.
+      setDraftDates((d) => {
+        const next = { ...d };
+        delete next[m.id];
+        return next;
+      });
+      return;
+    }
+    await redate(m, typed);
+    setDraftDates((d) => {
+      const next = { ...d };
+      delete next[m.id];
+      return next;
+    });
+  };
+
   /** Correct the start date of an assignment that is already there. */
   const redate = async (m: Member, date: string) => {
     if (!m.currentAssignmentId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
@@ -362,14 +399,28 @@ export function ShiftAssignDialog({
                     noise. */}
                 {m.currentAssignmentId && (
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {/* The date box is committed on BLUR, never on change.
+                        A native date input fires onChange for EVERY segment as
+                        it is typed, so saving on change wrote a half-typed
+                        date: typing 18-12-2026 saved 2026-12-01 on the way
+                        past, and the reload after that save then fought the
+                        rest of the typing. Seen happening on production
+                        2026-12-22. Blur also covers the calendar picker, which
+                        blurs when it closes. */}
                     {m.currentShiftId === shift.id && (
                       <Input
                         type="date"
                         aria-label={`Start date for ${m.full_name ?? "this employee"}`}
                         className="h-8 w-[9.5rem]"
-                        value={m.currentFrom ?? ""}
+                        value={draftDates[m.id] ?? m.currentFrom ?? ""}
                         disabled={busyId === m.id}
-                        onChange={(e) => void redate(m, e.target.value)}
+                        onChange={(e) =>
+                          setDraftDates((d) => ({ ...d, [m.id]: e.target.value }))
+                        }
+                        onBlur={() => void commitDate(m)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
                       />
                     )}
                     <Button
