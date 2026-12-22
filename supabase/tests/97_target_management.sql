@@ -165,3 +165,18 @@ SELECT qa_refused('S17 a sales target with a nonsense measure is still refused',
 
 DELETE FROM target_achievements WHERE account_id IN (:ACCT, :ACCTB);
 DELETE FROM targets WHERE account_id IN (:ACCT, :ACCTB);
+
+-- ── S18: the DEFAULT anchor path actually runs ──────────────────────────────
+-- Every scenario above passes an explicit date, and coalesce short-circuits,
+-- so none of them ever reaches the "today in the account's timezone" branch.
+-- That branch called a function name that did not exist, and because plpgsql
+-- resolves names only when the line RUNS, the migration applied cleanly and
+-- all four period tests passed while the default path was broken. This
+-- scenario is the one that touches it.
+SELECT qa('S18 period bounds work with no anchor, using the account timezone',
+  (SELECT count(*) FROM target_period_bounds(:ACCT, 'month')) = 1
+  AND (SELECT period_start <= period_end FROM target_period_bounds(:ACCT, 'month')));
+
+-- An unknown period type must be refused, not silently return no rows.
+SELECT qa_refused('S19 an unknown period type is refused', format(
+  'SELECT * FROM target_period_bounds(%L, ''fortnight'')', :ACCT));

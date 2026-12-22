@@ -152,6 +152,12 @@ const ROUTE_GATES: readonly (SurfaceGate & { prefix: string })[] = [
   { prefix: "/reports/visits", line: "wfa" },
   { prefix: "/reports/dsr", line: "wfa" },
   { prefix: "/reports/expenses", line: "wfa", configModule: "expense" },
+  // Targets are sold with SFA and are off until the account switches them on.
+  // The sidebar link alone is NOT a gate: it hides the entry, it does not
+  // refuse the URL. Reaching a report by typing its address is how the Targets
+  // SETTINGS screen was found to be reachable-but-unlinked on 2026-12-22; the
+  // same page needs the refusal from this table, not from the menu.
+  { prefix: "/reports/targets", line: "sfa", configModule: "target" },
   // Summary Report section. Both reports read orders, so they follow the Order
   // and Ageing reports onto the SFA line. One prefix covers the whole section —
   // anything added under it inherits the gate rather than shipping ungated.

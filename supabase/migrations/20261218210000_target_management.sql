@@ -163,7 +163,12 @@ as $$
 declare
   anchor date := coalesce(
     p_anchor,
-    (now() at time zone public.app_account_tz(p_account_id))::date
+    -- account_timezone(), NOT a name invented here. Verified against
+    -- 20261031120000_dashboard_aggregate_rpcs.sql. plpgsql does not resolve
+    -- called function names until the line RUNS, so a wrong name here would
+    -- have applied cleanly and only failed the first time an admin opened the
+    -- form without picking a date.
+    (now() at time zone public.account_timezone(p_account_id))::date
   );
 begin
   if p_period_type = 'month' then
