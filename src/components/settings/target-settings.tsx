@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Edit2, Plus, Target as TargetIcon, Trash2 } from "lucide-react";
+import { Copy, Edit2, Plus, Target as TargetIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { TargetForm } from "./target-form";
 import {
@@ -46,9 +46,11 @@ export function TargetSettings() {
   const { accountId, profile, isModuleEnabled } = useAuth();
 
   const [rows, setRows] = useState<Row[]>([]);
-  const [employees, setEmployees] = useState<{ id: string; name: string; userId: string | null }[]>(
-    [],
-  );
+  const [employees, setEmployees] = useState<
+    { id: string; name: string; userId: string | null; roleId: string | null }[]
+  >([]);
+  const [roles, setRoles] = useState<{ id: string; name: string }[]>([]);
+  const [duplicateFrom, setDuplicateFrom] = useState<Row | null>(null);
   const [progress, setProgress] = useState<Map<string, Achievement>>(new Map());
   const [loading, setLoading] = useState(true);
   const [progressLoading, setProgressLoading] = useState(false);
@@ -72,7 +74,7 @@ export function TargetSettings() {
     // different id spaces.
     const { data: profs } = await supabase
       .from("profiles")
-      .select("id, full_name, user_id, status")
+      .select("id, full_name, user_id, status, employee_role_id")
       .eq("account_id", accountId)
       .order("full_name");
     // Production stores status lowercase; a capitalised comparison silently
@@ -82,10 +84,23 @@ export function TargetSettings() {
       full_name: string | null;
       user_id: string | null;
       status: string | null;
+      employee_role_id: string | null;
     }[]).filter((p) => (p.status ?? "").toLowerCase() !== "inactive");
     setEmployees(
-      active.map((p) => ({ id: p.id, name: p.full_name ?? "Unnamed", userId: p.user_id })),
+      active.map((p) => ({
+        id: p.id,
+        name: p.full_name ?? "Unnamed",
+        userId: p.user_id,
+        roleId: p.employee_role_id,
+      })),
     );
+
+    const { data: roleRows } = await supabase
+      .from("employee_roles")
+      .select("id, name")
+      .eq("account_id", accountId)
+      .order("name");
+    setRoles((roleRows ?? []) as { id: string; name: string }[]);
 
     const { data, error } = await supabase
       .from("targets")
@@ -199,6 +214,7 @@ export function TargetSettings() {
           size="sm"
           onClick={() => {
             setEditing(null);
+            setDuplicateFrom(null);
             setFormOpen(true);
           }}
         >
@@ -242,7 +258,16 @@ export function TargetSettings() {
                     {r.period_start} to {r.period_end}
                     {r.notes ? ` · ${r.notes}` : ""}
                   </p>
-                  {a && (
+                  {a?.failed ? (
+                    // NEVER render a failed read as 0%. An admin reads 0% as
+                    // "they sold nothing" and never investigates -- which is
+                    // exactly how a query failing with HTTP 400 on every call
+                    // stayed invisible for four days.
+                    <p className="mt-1.5 text-xs text-amber-600">
+                      Could not read progress for this target. The figure below is not zero sales —
+                      it could not be measured.
+                    </p>
+                  ) : a ? (
                     <div className="mt-1.5 flex items-center gap-2">
                       <div className="h-1.5 w-32 overflow-hidden rounded-full bg-muted">
                         <div
@@ -258,9 +283,22 @@ export function TargetSettings() {
                         {fmt(a.achieved, unit)} of {fmt(r.target_value, unit)} ({a.rawPct}%)
                       </span>
                     </div>
-                  )}
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Duplicate target: ${r.label}`}
+                    title="Set the same target for someone else"
+                    onClick={() => {
+                      setEditing(null);
+                      setDuplicateFrom(r);
+                      setFormOpen(true);
+                    }}
+                  >
+                    <Copy className="h-4 w-4" />
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon"
@@ -299,11 +337,26 @@ export function TargetSettings() {
         accountId={accountId ?? null}
         createdBy={profile?.id ?? null}
         secondarySalesEnabled={secondarySalesEnabled}
-        employees={employees.map((e) => ({ id: e.id, name: e.name }))}
+        employees={employees.map((e) => ({ id: e.id, name: e.name, roleId: e.roleId }))}
+        roles={roles}
+        duplicateFrom={
+          duplicateFrom
+            ? {
+                report_module: duplicateFrom.report_module,
+                measure_key: duplicateFrom.measure_key,
+                filters: duplicateFrom.filters,
+                period_type: duplicateFrom.period_type,
+                period_start: duplicateFrom.period_start,
+                target_value: duplicateFrom.target_value,
+                notes: duplicateFrom.notes,
+              }
+            : null
+        }
         editing={editing}
         onSaved={() => {
           setFormOpen(false);
           setEditing(null);
+          setDuplicateFrom(null);
           void load();
         }}
       />

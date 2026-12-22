@@ -31,6 +31,14 @@ export interface TargetRow {
 export interface Achievement {
   targetId: string;
   achieved: number;
+  /**
+   * The read FAILED -- this is not a real zero.
+   *
+   * Without this the two are indistinguishable on screen, and "nobody sold
+   * anything" is the reading an admin will reach for. That is precisely how
+   * the 22P02 above stayed hidden.
+   */
+  failed?: boolean;
   /** 0–100 and CLIPPED for the bar's width. `rawPct` is the honest number. */
   pct: number;
   rawPct: number;
@@ -48,11 +56,17 @@ export interface Achievement {
  */
 export function targetFilterPayload(
   t: Pick<TargetRow, "filters" | "period_start" | "period_end">,
-  userIds: string[],
+  userId: string,
 ): Record<string, unknown> {
   return {
     ...t.filters,
-    user: userIds,
+    // A PLAIN STRING, never an array. The order module's user filter is
+    //   base.user_id IN (SELECT user_id FROM profiles
+    //                     WHERE ... OR id = ($2::jsonb->>'user')::uuid)
+    // so an array arrives as the text ["abc-..."] and the ::uuid cast throws
+    // 22P02. Shipped as an array first time round: every target read 0 while
+    // the query was in fact returning HTTP 400 on every call.
+    user: userId,
     date_range: { start_date: t.period_start, end_date: t.period_end },
   };
 }
@@ -113,10 +127,11 @@ export async function fetchAchievements(
     // against them. Report 0 rather than letting the filter fall through and
     // sum the WHOLE ACCOUNT into one person's target.
     if (!userId) {
-      out.set(t.id, { targetId: t.id, achieved: 0, pct: 0, rawPct: 0, exceeded: false });
+      out.set(t.id, { targetId: t.id, achieved: 0, pct: 0, rawPct: 0, exceeded: false, failed: true });
       continue;
     }
     let achieved = 0;
+    let failed = false;
     try {
       const rows = await runReport(
         supabase,
@@ -124,14 +139,17 @@ export async function fetchAchievements(
         t.report_module,
         [],
         [t.measure_key],
-        targetFilterPayload(t, [userId]),
+        targetFilterPayload(t, userId),
       );
       achieved = firstNumeric(rows[0] as Record<string, unknown> | undefined, t.measure_key);
     } catch {
+      // Report it as a FAILURE, not as zero. A swallowed error here reads as a
+      // missed target and nobody ever investigates.
       achieved = 0;
+      failed = true;
     }
     const { pct, rawPct } = achievementPct(achieved, t.target_value);
-    out.set(t.id, { targetId: t.id, achieved, pct, rawPct, exceeded: rawPct > 100 });
+    out.set(t.id, { targetId: t.id, achieved, pct, rawPct, exceeded: rawPct > 100, failed });
   }
   return out;
 }

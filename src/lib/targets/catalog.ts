@@ -243,3 +243,28 @@ export function buildTargetFilters(
 export function targetLabel(type: TargetType, narrowValue: string | null): string {
   return type.narrowBy && narrowValue ? `${type.label} — ${narrowValue}` : type.label;
 }
+
+/**
+ * The catalogue entry a STORED target came from.
+ *
+ * Needed to duplicate a target: the row records what the report engine needs
+ * (module, measure, filters), not which menu item the admin picked, so the
+ * entry has to be found again by matching all three. Matching on measure alone
+ * would confuse "Quantity of a product" with "Quantity in a category", which
+ * share item_product_quantity and differ only by which filter narrows them.
+ */
+export function targetTypeFor(
+  module: string,
+  measureKey: string,
+  filters: Record<string, unknown>,
+): TargetType | undefined {
+  const keys = Object.keys(filters ?? {});
+  return TARGET_TYPES.find((t) => {
+    if (t.module !== module || t.measureKey !== measureKey) return false;
+    if (t.narrowBy) return keys.includes(t.narrowBy);
+    // An un-narrowed type must not match a row carrying a narrowing filter,
+    // or "Order value" would swallow every category target.
+    const fixed = Object.keys(t.fixedFilters ?? {});
+    return keys.every((k) => fixed.includes(k));
+  });
+}

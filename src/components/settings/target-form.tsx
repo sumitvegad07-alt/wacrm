@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FormGrid } from "@/components/shared/form-grid";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -41,6 +42,7 @@ import {
   buildTargetFilters,
   targetLabel,
   targetTypeById,
+  targetTypeFor,
   type TargetType,
 } from "@/lib/targets/catalog";
 
@@ -50,7 +52,22 @@ export interface TargetFormProps {
   accountId: string | null;
   createdBy: string | null;
   secondarySalesEnabled: boolean;
-  employees: { id: string; name: string }[];
+  employees: { id: string; name: string; roleId: string | null }[];
+  roles: { id: string; name: string }[];
+  /**
+   * Prefill from an existing target, so an admin can set the same target for
+   * somebody else without retyping it. Everything carries over EXCEPT who it
+   * is for -- which is the one thing they are duplicating in order to change.
+   */
+  duplicateFrom?: {
+    report_module: string;
+    measure_key: string;
+    filters: Record<string, unknown>;
+    period_type: PeriodType;
+    period_start: string;
+    target_value: number;
+    notes: string | null;
+  } | null;
   /** Editing an existing target: only its value and notes may change. */
   editing: {
     id: string;
@@ -77,6 +94,8 @@ export function TargetForm({
   createdBy,
   secondarySalesEnabled,
   employees,
+  roles,
+  duplicateFrom,
   editing,
   onSaved,
 }: TargetFormProps) {
@@ -96,6 +115,8 @@ export function TargetForm({
   const [value, setValue] = useState("");
   const [notes, setNotes] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const [assignBy, setAssignBy] = useState<"people" | "roles">("people");
+  const [pickedRoles, setPickedRoles] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const type: TargetType | undefined = targetTypeById(typeId);
@@ -109,14 +130,34 @@ export function TargetForm({
       setNotes(editing.notes ?? "");
       return;
     }
+    // Who it is for is deliberately NOT carried over by a duplicate: changing
+    // that is the whole reason for duplicating.
+    setPicked([]);
+    setPickedRoles([]);
+    setAssignBy("people");
+    if (duplicateFrom) {
+      const t = targetTypeFor(
+        duplicateFrom.report_module,
+        duplicateFrom.measure_key,
+        duplicateFrom.filters,
+      );
+      setTypeId(t?.id ?? "order_amount");
+      setNarrowValue(
+        t?.narrowBy ? String(duplicateFrom.filters[t.narrowBy] ?? "") : "",
+      );
+      setPeriodType(duplicateFrom.period_type);
+      setAnchor(duplicateFrom.period_start);
+      setValue(String(duplicateFrom.target_value));
+      setNotes(duplicateFrom.notes ?? "");
+      return;
+    }
     setTypeId("order_amount");
     setNarrowValue("");
     setPeriodType("month");
     setAnchor(new Date().toISOString().slice(0, 10));
     setValue("");
     setNotes("");
-    setPicked([]);
-  }, [open, editing]);
+  }, [open, editing, duplicateFrom]);
 
   // The exact window, from the database, in the account's timezone.
   useEffect(() => {
@@ -211,12 +252,26 @@ export function TargetForm({
     return [...g.entries()];
   }, [types]);
 
+  /**
+   * The people this will be created for.
+   *
+   * A role expands to its members HERE, at save time, so each person still
+   * gets their own row. That keeps one person's number editable without
+   * touching anybody else's -- but it also means somebody who joins the role
+   * LATER does not inherit the target, which the form says out loud.
+   */
+  const recipients = useMemo(() => {
+    if (assignBy === "people") return picked;
+    const want = new Set(pickedRoles);
+    return employees.filter((e) => e.roleId && want.has(e.roleId)).map((e) => e.id);
+  }, [assignBy, picked, pickedRoles, employees]);
+
   const numeric = Number(value);
   const valueOk = value.trim() !== "" && Number.isFinite(numeric) && numeric > 0;
   const narrowOk = !type?.narrowBy || narrowValue !== "";
   const canSave = editing
     ? valueOk
-    : valueOk && narrowOk && picked.length > 0 && bounds !== null && !!type;
+    : valueOk && narrowOk && recipients.length > 0 && bounds !== null && !!type;
 
   const save = async () => {
     if (!accountId || !canSave) return;
@@ -247,7 +302,7 @@ export function TargetForm({
     // column DEFAULT -- wherever a row omits one.
     const filters = buildTargetFilters(type, narrowValue || null);
     const label = targetLabel(type, narrowValue ? (narrowItems[narrowValue] ?? narrowValue) : null);
-    const rows = picked.map((employeeId) => ({
+    const rows = recipients.map((employeeId) => ({
       account_id: accountId,
       report_module: type.module,
       measure_key: type.measureKey,
@@ -277,7 +332,9 @@ export function TargetForm({
       return;
     }
     toast.success(
-      picked.length === 1 ? "Target assigned" : `Target assigned to ${picked.length} people`,
+      recipients.length === 1
+        ? "Target assigned"
+        : `Target assigned to ${recipients.length} people`,
     );
     onSaved();
   };
@@ -335,7 +392,7 @@ export function TargetForm({
                   <SelectTrigger id="target-type">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="min-w-[22rem]">
                     {grouped.map(([group, list]) => (
                       <div key={group}>
                         <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
@@ -364,23 +421,20 @@ export function TargetForm({
                         ? "Which category"
                         : "Which sub-category"}
                   </Label>
-                  <Select
-                    items={narrowItems}
+                  {/* Searchable: this account has 400+ products, and scrolling
+                      an alphabetical list to find one is not a picker. */}
+                  <SearchableSelect
+                    options={narrowOptions}
                     value={narrowValue}
-                    onValueChange={(v) => setNarrowValue(v ?? "")}
-                    disabled={narrowLoading || narrowOptions.length === 0}
-                  >
-                    <SelectTrigger id="target-narrow">
-                      <SelectValue placeholder={narrowLoading ? "Loading…" : "Choose…"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {narrowOptions.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    onChange={setNarrowValue}
+                    placeholder={
+                      narrowLoading
+                        ? "Loading…"
+                        : type.narrowBy === "product"
+                          ? "Search products…"
+                          : "Search…"
+                    }
+                  />
                   {!narrowLoading && narrowOptions.length === 0 && (
                     <p className="text-xs text-muted-foreground">
                       {type.narrowBy === "product_subcategory"
@@ -450,15 +504,75 @@ export function TargetForm({
             </FormGrid>
 
             <div className="grid gap-1.5">
-              <Label>
-                Assign to{" "}
-                {picked.length > 0 && (
-                  <span className="text-muted-foreground">
-                    ({picked.length} selected)
-                  </span>
-                )}
-              </Label>
-              {employees.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>
+                  Assign to{" "}
+                  {recipients.length > 0 && (
+                    <span className="text-muted-foreground">
+                      ({recipients.length} {recipients.length === 1 ? "person" : "people"})
+                    </span>
+                  )}
+                </Label>
+                <div className="flex items-center gap-1 rounded-lg border p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={assignBy === "people" ? "secondary" : "ghost"}
+                    onClick={() => setAssignBy("people")}
+                  >
+                    People
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={assignBy === "roles" ? "secondary" : "ghost"}
+                    onClick={() => setAssignBy("roles")}
+                  >
+                    Roles
+                  </Button>
+                </div>
+              </div>
+
+              {assignBy === "roles" && (
+                <>
+                  {roles.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No roles to choose from.</p>
+                  ) : (
+                    <div className="max-h-48 overflow-y-auto rounded-lg border">
+                      {roles.map((r) => {
+                        const count = employees.filter((e) => e.roleId === r.id).length;
+                        return (
+                          <label
+                            key={r.id}
+                            className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-muted/50"
+                          >
+                            <Checkbox
+                              checked={pickedRoles.includes(r.id)}
+                              onCheckedChange={() =>
+                                setPickedRoles((p) =>
+                                  p.includes(r.id)
+                                    ? p.filter((x) => x !== r.id)
+                                    : [...p, r.id],
+                                )
+                              }
+                            />
+                            <span className="flex-1 text-sm">{r.name}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {count} {count === 1 ? "person" : "people"}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Everyone in the role gets their own copy of this target now. Someone who joins
+                    the role later will not get it automatically — set it for them then.
+                  </p>
+                </>
+              )}
+
+              {assignBy === "roles" ? null : employees.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No active employees to assign to.</p>
               ) : (
                 <div className="max-h-48 overflow-y-auto rounded-lg border">
@@ -476,10 +590,12 @@ export function TargetForm({
                   ))}
                 </div>
               )}
-              <p className="text-xs text-muted-foreground">
-                Everyone ticked gets their own copy of this target, so you can change one person&apos;s
-                number later without touching anybody else&apos;s.
-              </p>
+              {assignBy === "people" && (
+                <p className="text-xs text-muted-foreground">
+                  Everyone ticked gets their own copy of this target, so you can change one
+                  person&apos;s number later without touching anybody else&apos;s.
+                </p>
+              )}
             </div>
 
             {type && !type.measureKey.startsWith("item_") && type.narrowBy && (

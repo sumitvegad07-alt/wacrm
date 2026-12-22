@@ -24,16 +24,16 @@ describe("targetFilterPayload", () => {
   // The rule the database also enforces: the period on the row is the ONLY
   // source of the date window, so a target can never contradict itself.
   it("injects the target's own period as the date range", () => {
-    const p = targetFilterPayload(target(), ["u1"]);
+    const p = targetFilterPayload(target(), "u1");
     expect(p.date_range).toEqual({ start_date: "2026-12-01", end_date: "2026-12-31" });
   });
 
   it("scopes to the assigned employee", () => {
-    expect(targetFilterPayload(target(), ["u1"]).user).toEqual(["u1"]);
+    expect(targetFilterPayload(target(), "u1").user).toEqual("u1");
   });
 
   it("keeps the target's own narrowing", () => {
-    const p = targetFilterPayload(target({ filters: { product_category: "Beverages" } }), ["u1"]);
+    const p = targetFilterPayload(target({ filters: { product_category: "Beverages" } }), "u1");
     expect(p.product_category).toBe("Beverages");
   });
 
@@ -43,7 +43,7 @@ describe("targetFilterPayload", () => {
   it("overrides a stored date_range rather than being overridden by it", () => {
     const p = targetFilterPayload(
       target({ filters: { date_range: { start_date: "2020-01-01", end_date: "2020-01-31" } } }),
-      ["u1"],
+      "u1",
     );
     expect(p.date_range).toEqual({ start_date: "2026-12-01", end_date: "2026-12-31" });
   });

@@ -366,6 +366,9 @@ export function getMenuStructure(
         { href: "/reports/visits", label: "Visit Reports", icon: MapPin, module: "location_tracking", line: "wfa" },
         // Dormancy: customers/products with NO orders in the chosen window.
         { href: "/reports/ageing", label: "Ageing Reports", icon: Clock, module: "orders", line: "sfa" },
+        // configModule, not module: `module` resolves as the permission
+        // view_<module> and there is no view_target right.
+        { href: "/reports/targets", label: "Target Reports", icon: Target, module: "orders", configModule: "target" as const, line: "sfa" },
         // Claims by approval status. Distinct from the "/expenses" entry below,
         // which is the expense LIST, not a report.
         { href: "/reports/expenses", label: "Expense Reports", icon: Coins, module: "expenses", configModule: "expense" as const, line: "wfa" },

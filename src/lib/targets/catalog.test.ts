@@ -5,6 +5,7 @@ import {
   buildTargetFilters,
   targetLabel,
   targetTypeById,
+  targetTypeFor,
 } from "./catalog";
 
 describe("target catalogue", () => {
@@ -115,5 +116,37 @@ describe("narrowing value kind", () => {
       if (t.narrowBy) expect(t.narrowValueKind, `${t.id} has no narrowValueKind`).toBeTruthy();
       else expect(t.narrowValueKind).toBeUndefined();
     }
+  });
+});
+
+describe("targetTypeFor (used to duplicate a stored target)", () => {
+  it("tells apart two types that share a measure", () => {
+    // Both are item_product_quantity; only the filter says which.
+    expect(targetTypeFor("order", "item_product_quantity", { product: "p1" })?.id).toBe(
+      "product_quantity",
+    );
+    expect(
+      targetTypeFor("order", "item_product_quantity", { product_category: "Beverages" })?.id,
+    ).toBe("category_quantity");
+  });
+
+  it("finds an un-narrowed type", () => {
+    expect(targetTypeFor("order", "net_amount", {})?.id).toBe("order_amount");
+  });
+
+  // Without this "Order value" would match a row that is really a category
+  // target, and duplicating it would quietly drop the category.
+  it("does not match an un-narrowed type against a narrowed row", () => {
+    expect(targetTypeFor("order", "net_amount", { product_category: "X" })).toBeUndefined();
+  });
+
+  it("keeps sales separate from orders", () => {
+    expect(targetTypeFor("sales", "net_amount", {})?.id).toBe("sales_amount");
+  });
+
+  it("matches a type carrying a fixed filter", () => {
+    expect(targetTypeFor("order", "order_count", { sales_type: "secondary" })?.id).toBe(
+      "secondary_count",
+    );
   });
 });
