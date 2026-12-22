@@ -53,10 +53,12 @@ import {
 import { ScreenAccessDenied } from "@/components/location-tracking/screen-access-denied";
 import { listApprovedLeaveDays, resolveEmployeeCalendars } from "@/lib/leave/api";
 import {
+  assignmentsByProfile as buildAssignmentsByProfile,
+  type RawAssignmentRow,
+} from "@/lib/location/shift-assignment-rows";
+import {
   DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
   resolveShiftFor,
-  type ShiftAssignmentRow,
-  type StoredShift,
 } from "@/lib/location/shift-rules";
 import { matchesColumnFilters } from "@/lib/table/match-filters";
 import { cn } from "@/lib/utils";
@@ -248,27 +250,15 @@ export default function UserAttendancePage() {
       assignmentRows = asg ?? [];
     }
 
-    // profileId -> their assignments, shaped for resolveShiftFor. PostgREST
-    // returns an embedded to-one relationship as an ARRAY, hence shifts[0].
-    const assignmentsByProfile = new Map<string, ShiftAssignmentRow[]>();
-    for (const raw of assignmentRows as {
-      profile_id: string;
-      shift_id: string;
-      effective_from: string;
-      effective_to: string | null;
-      shifts: StoredShift[] | null;
-    }[]) {
-      const shift = raw.shifts?.[0];
-      if (!shift) continue;
-      const list = assignmentsByProfile.get(raw.profile_id) ?? [];
-      list.push({
-        shiftId: raw.shift_id,
-        effectiveFrom: raw.effective_from,
-        effectiveTo: raw.effective_to,
-        shift,
-      });
-      assignmentsByProfile.set(raw.profile_id, list);
-    }
+    // profileId -> their assignments, shaped for resolveShiftFor.
+    //
+    // The shaping lives in shift-assignment-rows.ts, with the whole story and
+    // a test that FAILS on the code this replaced. In short: PostgREST returns
+    // a to-one embed as an OBJECT, this page read `shifts[0]`, every row was
+    // skipped, the map came out empty, and Multiple Shifts silently applied to
+    // nobody while looking perfectly healthy on the admin screen. Do not
+    // re-inline it.
+    const byProfile = buildAssignmentsByProfile(assignmentRows as RawAssignmentRow[]);
 
     const calendarFor = (profileId: string) =>
       calendars.get(profileId) ?? {
@@ -445,7 +435,7 @@ export default function UserAttendancePage() {
         const rules = resolveShiftFor({
           dateKey: key,
           multiShiftEnabled: multiShift,
-          assignments: assignmentsByProfile.get(p.id) ?? [],
+          assignments: byProfile.get(p.id) ?? [],
           settings: employeeSettings,
           accountMaxExtra: DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
           profileHolidayListId: null,

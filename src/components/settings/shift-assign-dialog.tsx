@@ -41,6 +41,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { embeddedShift } from "@/lib/location/shift-assignment-rows";
 import type { ShiftRow } from "./shift-settings";
 import { shiftTimeLabel } from "./shift-settings";
 
@@ -119,14 +120,23 @@ export function ShiftAssignDialog({
       shift_id: string;
       effective_from: string;
       effective_to: string | null;
-      // PostgREST types an embedded table as an ARRAY even for a to-one
-      // relationship, so this is [{name}] and not {name}.
-      shifts: { name: string }[] | null;
+      // PostgREST returns a to-ONE embed as an OBJECT and a to-many as an
+      // array. This FK is to-one, so it arrives as {name}. The old code read
+      // `shifts[0].name`, which on an object is undefined — so the name was
+      // ALWAYS null and anybody on a different shift was described as "On the
+      // company shift". Seen on production 2026-12-22: both test reps are on
+      // Night Shift and the dialog said company shift for both.
+      //
+      // Both shapes are accepted rather than one being picked, because the
+      // shape depends on how PostgREST reads the constraint and a silent
+      // revert to a wrong label is exactly what went unnoticed here.
+      shifts: { name: string } | { name: string }[] | null;
     }[]) {
       if (a.effective_from <= today && (a.effective_to === null || a.effective_to >= today)) {
+        const embedded = embeddedShift(a.shifts as never);
         current.set(a.profile_id, {
           id: a.shift_id,
-          name: a.shifts?.[0]?.name ?? null,
+          name: embedded?.name ?? null,
           rowId: a.id,
           from: a.effective_from,
         });
@@ -332,10 +342,15 @@ export function ShiftAssignDialog({
                       {m.full_name ?? m.email ?? "Unnamed"}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
+                      {/* "On the company shift" is only true when there is NO
+                          assignment at all. With an assignment whose name we
+                          could not read, say so plainly rather than asserting
+                          something false — that wrong label is what made the
+                          founder's own testing confusing. */}
                       {m.currentShiftId === shift.id
                         ? `On this shift${m.currentFrom ? ` from ${m.currentFrom}` : ""}`
-                        : m.currentShiftName
-                          ? `Currently on ${m.currentShiftName}`
+                        : m.currentShiftId
+                          ? `Currently on ${m.currentShiftName ?? "another shift"}`
                           : "On the company shift"}
                     </span>
                   </span>
