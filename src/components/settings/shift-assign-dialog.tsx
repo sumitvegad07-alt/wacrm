@@ -13,6 +13,19 @@
  * new one starts instead of editing it. The database refuses overlapping rows
  * outright (a GiST exclusion constraint), so a mistake here fails loudly rather
  * than producing two answers for one day.
+ *
+ * UNDO, added 2026-12-22. The founder: "There is no Undo button for shift
+ * assignment if by mistake i did assign the shift and now i want to change it
+ * or edit it there is no option." Changing somebody was in fact already
+ * possible — assigning them to another shift moves them — but nothing SAID so,
+ * and there was no way at all to take a shift away and put somebody back on the
+ * company shift. Both now have a control of their own:
+ *   - "Take off" removes a person's CURRENT assignment outright, which is the
+ *     real undo for a mistake made a minute ago.
+ *   - the start date can be corrected in place, because an assignment created
+ *     with the wrong date is the other half of the same mistake.
+ * Removing is a DELETE, not an end-date: a mistaken assignment should leave no
+ * trace, and an end-dated row would keep judging the days it covered.
  */
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -37,6 +50,9 @@ interface Member {
   email: string | null;
   currentShiftId: string | null;
   currentShiftName: string | null;
+  /** The assignment row itself, so it can be removed or re-dated. */
+  currentAssignmentId: string | null;
+  currentFrom: string | null;
 }
 
 /** Today in the browser's own zone. Never toISOString(): that is UTC and files
@@ -74,6 +90,8 @@ export function ShiftAssignDialog({
   const [from, setFrom] = useState<string>(todayKey());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** The person whose row is mid-change, so only their buttons go quiet. */
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!accountId) return;
@@ -86,13 +104,17 @@ export function ShiftAssignDialog({
         .order("full_name"),
       supabase
         .from("employee_shift_assignments")
-        .select("profile_id, shift_id, effective_from, effective_to, shifts(name)")
+        .select("id, profile_id, shift_id, effective_from, effective_to, shifts(name)")
         .eq("account_id", accountId),
     ]);
 
     const today = todayKey();
-    const current = new Map<string, { id: string; name: string | null }>();
+    const current = new Map<
+      string,
+      { id: string; name: string | null; rowId: string; from: string }
+    >();
     for (const a of (asg ?? []) as {
+      id: string;
       profile_id: string;
       shift_id: string;
       effective_from: string;
@@ -102,7 +124,12 @@ export function ShiftAssignDialog({
       shifts: { name: string }[] | null;
     }[]) {
       if (a.effective_from <= today && (a.effective_to === null || a.effective_to >= today)) {
-        current.set(a.profile_id, { id: a.shift_id, name: a.shifts?.[0]?.name ?? null });
+        current.set(a.profile_id, {
+          id: a.shift_id,
+          name: a.shifts?.[0]?.name ?? null,
+          rowId: a.id,
+          from: a.effective_from,
+        });
       }
     }
 
@@ -121,6 +148,8 @@ export function ShiftAssignDialog({
         email: p.email,
         currentShiftId: current.get(p.id)?.id ?? null,
         currentShiftName: current.get(p.id)?.name ?? null,
+        currentAssignmentId: current.get(p.id)?.rowId ?? null,
+        currentFrom: current.get(p.id)?.from ?? null,
       }));
     setMembers(rows);
     setPicked(new Set());
@@ -186,9 +215,15 @@ export function ShiftAssignDialog({
     setSaving(false);
 
     if (error) {
+      // TWO codes, not one. The exclusion constraint raises 23P01, but there is
+      // ALSO a unique index (employee_shift_current_idx) allowing one
+      // open-ended assignment per person, and that raises 23505 — which is what
+      // production actually returned when this was probed on 2026-12-22.
+      // Catching only 23P01 meant the real refusal reached the admin as the
+      // useless "Could not assign the shift".
       toast.error(
-        error.code === "23P01"
-          ? "That overlaps a shift somebody is already on. Pick a later start date."
+        error.code === "23P01" || error.code === "23505"
+          ? "They are already on a shift covering that date. Use Take off first, or pick a later start date."
           : "Could not assign the shift",
       );
       return;
@@ -196,6 +231,55 @@ export function ShiftAssignDialog({
     toast.success(`${ids.length} assigned to ${shift.name} from ${from}`);
     await onChanged();
     onClose();
+  };
+
+  /**
+   * Take a person off their current shift entirely — the undo for a mistaken
+   * assignment. They fall back to the single company shift, which is where
+   * somebody with no assignment has always sat, so this is a true revert and
+   * not a new state.
+   */
+  const takeOff = async (m: Member) => {
+    if (!m.currentAssignmentId) return;
+    setBusyId(m.id);
+    const { error } = await supabase
+      .from("employee_shift_assignments")
+      .delete()
+      .eq("id", m.currentAssignmentId)
+      .eq("account_id", accountId);
+    setBusyId(null);
+    if (error) {
+      toast.error("Could not take them off the shift");
+      return;
+    }
+    toast.success(
+      `${m.full_name ?? "They"} ${m.full_name ? "is" : "are"} back on the company shift`,
+    );
+    await load();
+    await onChanged();
+  };
+
+  /** Correct the start date of an assignment that is already there. */
+  const redate = async (m: Member, date: string) => {
+    if (!m.currentAssignmentId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    setBusyId(m.id);
+    const { error } = await supabase
+      .from("employee_shift_assignments")
+      .update({ effective_from: date })
+      .eq("id", m.currentAssignmentId)
+      .eq("account_id", accountId);
+    setBusyId(null);
+    if (error) {
+      toast.error(
+        error.code === "23P01" || error.code === "23505"
+          ? "That date overlaps another shift they are on. Pick a different date."
+          : "Could not change the start date",
+      );
+      return;
+    }
+    toast.success("Start date changed");
+    await load();
+    await onChanged();
   };
 
   const toggle = (id: string, on: boolean) =>
@@ -237,27 +321,64 @@ export function ShiftAssignDialog({
             <p className="p-4 text-sm text-muted-foreground">No active employees.</p>
           ) : (
             members.map((m) => (
-              <label key={m.id} className="flex cursor-pointer items-center gap-3 p-2.5">
-                <Checkbox
-                  checked={picked.has(m.id)}
-                  onCheckedChange={(c) => toggle(m.id, c === true)}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
-                    {m.full_name ?? m.email ?? "Unnamed"}
+              <div key={m.id} className="flex flex-wrap items-center gap-3 p-2.5">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                  <Checkbox
+                    checked={picked.has(m.id)}
+                    onCheckedChange={(c) => toggle(m.id, c === true)}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {m.full_name ?? m.email ?? "Unnamed"}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {m.currentShiftId === shift.id
+                        ? `On this shift${m.currentFrom ? ` from ${m.currentFrom}` : ""}`
+                        : m.currentShiftName
+                          ? `Currently on ${m.currentShiftName}`
+                          : "On the company shift"}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {m.currentShiftId === shift.id
-                      ? "Already on this shift"
-                      : m.currentShiftName
-                        ? `Currently on ${m.currentShiftName}`
-                        : "On the company shift"}
-                  </span>
-                </span>
-              </label>
+                </label>
+
+                {/* Undo, per person. Only shown for somebody who actually has an
+                    assignment — there is nothing to undo for a person sitting on
+                    the company shift, and a disabled button there would just be
+                    noise. */}
+                {m.currentAssignmentId && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {m.currentShiftId === shift.id && (
+                      <Input
+                        type="date"
+                        aria-label={`Start date for ${m.full_name ?? "this employee"}`}
+                        className="h-8 w-[9.5rem]"
+                        value={m.currentFrom ?? ""}
+                        disabled={busyId === m.id}
+                        onChange={(e) => void redate(m, e.target.value)}
+                      />
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 text-destructive hover:text-destructive"
+                      disabled={busyId === m.id}
+                      onClick={() => void takeOff(m)}
+                    >
+                      {busyId === m.id ? "…" : "Take off"}
+                    </Button>
+                  </div>
+                )}
+              </div>
             ))
           )}
         </div>
+
+        <p className="text-xs text-muted-foreground">
+          To <strong>change</strong> somebody&rsquo;s shift, open the shift you want them on and
+          assign them &mdash; they move, and their old shift closes the day before.
+          To <strong>undo</strong> an assignment completely, use <strong>Take off</strong> above
+          and they go back to the company shift.
+        </p>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={saving}>

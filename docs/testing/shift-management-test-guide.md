@@ -137,14 +137,29 @@ Now test moving somebody, which is where mistakes happen:
 | 3.4 | From tomorrow, Night Rep is on Day Shift. Today, they are still on Night Shift. The system closes the old shift the day before the new one starts; it does not delete it. |
 | 3.5 | **This is the big one.** Go to the Attendance page and look at a day from LAST month for Night Rep. The old days must be judged exactly as they were before. Moving somebody to a new shift must never change how last month reads. If last month's statuses change, stop and report it — that is the most serious possible bug here. |
 
-### A test that must FAIL
+### 3.6 — one person cannot be on two shifts at once
 
-9. Try to assign **two different shifts** to Night Rep **starting on the same
-   day**.
+**Read this before testing it.** Putting **two people on the same shift** is
+completely normal and must be allowed — a whole night team shares one Night
+Shift. That is not what this check is about.
 
-| Check | What must happen |
+This check is about **one person on two shifts on the same day**, which has no
+right answer.
+
+You cannot actually make this happen from the screen, and that is on purpose:
+when you assign somebody to a new shift, the screen closes their old one the
+day before the new one starts. So the honest test is:
+
+9. Note which shift Night Rep is on today.
+10. Open a **different** shift and assign Night Rep to it, starting **today**.
+
+| Check | What you must see |
 |---|---|
-| 3.6 | The system refuses it with an error. Two shifts on one day for one person has no right answer, so it must be refused rather than silently picking one. If it saves, report it. |
+| 3.6 | It saves, and Night Rep is now on the new shift only — **not on both**. Open the other shift's Assign window and confirm they are no longer listed as being on it. |
+
+> Checked directly against the live database on 22 December 2026: a second
+> overlapping shift for one person is refused outright (`HTTP 409`). The
+> database is the backstop; the screen simply never asks it to break the rule.
 
 ---
 
@@ -231,10 +246,34 @@ be completely unaffected.
 
 | Check | What you must see |
 |---|---|
-| 7.1 | The shift is marked inactive, not deleted. |
-| 7.2 | You can no longer assign anybody new to it. |
-| 7.3 | Past attendance for people who were on it still reads correctly. Deactivating a shift must not rewrite history. |
+| 7.1 | The shift is marked Archived and **leaves the table**. |
+| 7.2 | A **Show 1 archived** button appears at the top. Click it and the shift comes back into view with an *Archived* badge. |
+| 7.3 | Past attendance for people who were on it still reads correctly. Archiving must not rewrite history. |
 | 7.4 | Click the power icon again (*Restore Day Shift*) and it is usable again. |
+
+### Deleting a shift
+
+There is a red **bin** icon next to the power icon.
+
+| Check | Do this | What must happen |
+|---|---|---|
+| 7.5 | Create a throwaway shift and delete it without assigning anybody | It asks once, says nobody has ever been on it, and the shift is gone from the table |
+| 7.6 | Delete a shift that people are on | The question **names how many people** and warns that their past attendance will be re-read against the company shift. It also tells you to use Archive instead if you want the past left alone |
+| 7.7 | Say Cancel on that question | Nothing is deleted |
+
+> **Delete and Archive are different on purpose.** Archive keeps the past
+> exactly as it reads today. Delete removes the shift and everybody's
+> assignment to it, so their old days get judged against the company shift
+> instead. Use Delete for a shift you created by mistake; use Archive for one
+> you genuinely used and have now stopped using.
+
+### Taking somebody off a shift
+
+| Check | Do this | What must happen |
+|---|---|---|
+| 7.8 | Open any shift's **Assign** window | Everybody already on a shift has a red **Take off** button |
+| 7.9 | Click **Take off** for one person | They go back to "On the company shift" straight away, and the people count on the shift row drops by one |
+| 7.10 | Change the date box next to somebody already on this shift | The start date is saved, and a message confirms it |
 
 ---
 

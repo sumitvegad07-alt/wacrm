@@ -23,7 +23,7 @@ import { SettingsPanel } from "@/components/settings/settings-layout";
 import { useConfirm } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Clock, Edit2, Plus, Power, Users } from "lucide-react";
+import { Clock, Edit2, Eye, EyeOff, Plus, Power, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ShiftForm, type ShiftDraft, EMPTY_SHIFT } from "./shift-form";
 import { ShiftAssignDialog } from "./shift-assign-dialog";
@@ -74,6 +74,15 @@ export function ShiftSettings() {
 
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  /** Every assignment ever written for a shift, current or finished. Only used
+   *  to warn before a delete: `counts` is "on it today", which is 0 for a shift
+   *  somebody worked all of last month, and deleting that one DOES change what
+   *  last month says. */
+  const [everCounts, setEverCounts] = useState<Record<string, number>>({});
+  /** Archived shifts are hidden by default. They used to be listed below the
+   *  active ones, which read to the founder as "it says archived and it is
+   *  still here". */
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ShiftRow | null>(null);
@@ -114,6 +123,21 @@ export function ShiftSettings() {
       }
     }
     setCounts(tally);
+
+    // All-time, including assignments that have already ended. Deliberately a
+    // SECOND query with no date filter, because the one above is restricted to
+    // `effective_from <= today` and therefore cannot see a FUTURE assignment
+    // either — and a shift somebody is due to start on Monday must not be
+    // deleted as though nobody had ever touched it.
+    const { data: everAsg } = await supabase
+      .from("employee_shift_assignments")
+      .select("shift_id")
+      .eq("account_id", accountId);
+    const everTally: Record<string, number> = {};
+    for (const a of (everAsg ?? []) as { shift_id: string }[]) {
+      everTally[a.shift_id] = (everTally[a.shift_id] ?? 0) + 1;
+    }
+    setEverCounts(everTally);
     setLoading(false);
   }, [accountId, supabase]);
 
@@ -135,6 +159,14 @@ export function ShiftSettings() {
         editing.max_extra_minutes_per_day === null ? "" : String(editing.max_extra_minutes_per_day),
     };
   }, [editing]);
+
+  const archivedCount = useMemo(() => shifts.filter((s) => !s.is_active).length, [shifts]);
+  /** What the table actually shows. Archived shifts are out of the way unless
+   *  the admin asks for them. */
+  const visible = useMemo(
+    () => (showArchived ? shifts : shifts.filter((s) => s.is_active)),
+    [shifts, showArchived],
+  );
 
   const handleSaved = () => {
     setFormOpen(false);
@@ -168,6 +200,45 @@ export function ShiftSettings() {
     void fetchShifts();
   };
 
+  /**
+   * Delete a shift outright.
+   *
+   * The founder asked for this on 2026-12-22: "i want delete button for shift
+   * deleting not switch off button". Archive was the only option, and a shift
+   * created by mistake stayed on the screen for ever.
+   *
+   * `employee_shift_assignments.shift_id` is ON DELETE CASCADE, so deleting a
+   * shift silently takes its whole roster with it. That is exactly why the
+   * confirmation below spells out the consequence instead of asking "are you
+   * sure": everybody on it falls back to the single company shift, and their
+   * PAST attendance is then re-judged against the company shift, which is the
+   * one thing the date-effective design exists to prevent. An admin may still
+   * want it — it is their data — but never without being told.
+   */
+  const remove = async (s: ShiftRow) => {
+    const ever = everCounts[s.id] ?? 0;
+    const now = counts[s.id] ?? 0;
+    const ok = await confirm({
+      title: `Delete "${s.name}"?`,
+      description:
+        ever === 0
+          ? "Nobody has ever been on this shift, so deleting it changes nothing else. This cannot be undone."
+          : now > 0
+            ? `${now} ${now === 1 ? "person is" : "people are"} on this shift right now. Deleting it puts ${now === 1 ? "them" : "them all"} back on the single company shift, and their PAST attendance will then be read against the company shift too — days that read Present today may change. To keep the past as it is, use Archive instead. This cannot be undone.`
+            : `Nobody is on this shift today, but ${ever} past ${ever === 1 ? "assignment uses" : "assignments use"} it. Deleting it means those days will be read against the single company shift instead — days that read Present today may change. To keep the past as it is, use Archive instead. This cannot be undone.`,
+      confirmLabel: "Delete",
+      variant: "danger",
+    });
+    if (!ok) return;
+    const { error } = await supabase.from("shifts").delete().eq("id", s.id);
+    if (error) {
+      toast.error("Could not delete the shift");
+      return;
+    }
+    toast.success(`${s.name} deleted`);
+    void fetchShifts();
+  };
+
   return (
     <SettingsPanel
       description="Named shifts with their own hours, weekly offs and holiday list, assigned to individual employees. Anyone with no shift assigned stays on the single company shift."
@@ -175,10 +246,25 @@ export function ShiftSettings() {
     >
       <div className="flex items-center justify-between gap-3 pb-3">
         <p className="text-sm text-muted-foreground">
-          {loading ? "Loading…" : `${shifts.length} ${shifts.length === 1 ? "shift" : "shifts"}`}
+          {loading
+            ? "Loading…"
+            : `${visible.length} ${visible.length === 1 ? "shift" : "shifts"}`}
         </p>
+        {archivedCount > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? (
+              <EyeOff className="mr-1.5 h-4 w-4" />
+            ) : (
+              <Eye className="mr-1.5 h-4 w-4" />
+            )}
+            {showArchived
+              ? "Hide archived"
+              : `Show ${archivedCount} archived`}
+          </Button>
+        )}
         <Button
           size="sm"
+          className="ml-auto"
           onClick={() => {
             setEditing(null);
             setFormOpen(true);
@@ -189,7 +275,7 @@ export function ShiftSettings() {
         </Button>
       </div>
 
-      {!loading && shifts.length === 0 ? (
+      {!loading && visible.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center">
           <Clock className="mx-auto mb-3 size-8 text-muted-foreground/60" />
           <p className="font-medium">No shifts yet</p>
@@ -201,7 +287,7 @@ export function ShiftSettings() {
         </div>
       ) : (
         <div className="divide-y rounded-lg border">
-          {shifts.map((s) => (
+          {visible.map((s) => (
             <div key={s.id} className="flex flex-wrap items-center gap-3 p-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -235,10 +321,21 @@ export function ShiftSettings() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  title={s.is_active ? "Archive — keeps past attendance exactly as it reads now" : "Make this shift usable again"}
                   aria-label={s.is_active ? `Archive ${s.name}` : `Restore ${s.name}`}
                   onClick={() => void toggleActive(s)}
                 >
                   <Power className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-destructive hover:text-destructive"
+                  title="Delete this shift completely"
+                  aria-label={`Delete ${s.name}`}
+                  onClick={() => void remove(s)}
+                >
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
             </div>
