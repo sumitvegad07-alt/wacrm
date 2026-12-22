@@ -412,6 +412,20 @@ export function computeAttendanceDay(input: ComputeAttendanceInput): AttendanceD
   };
 }
 
+/**
+ * "20 min" / "1h 30m" — how long a Late Start or an Early Leaving actually was.
+ *
+ * Separate from `formatWorkedMinutes`, which renders a whole day's work and
+ * answers "-" for nothing: inside a badge that already says what happened, a
+ * dash would read as missing data rather than as zero.
+ */
+export function formatFlagMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m} min`;
+}
+
 /** Badge tone per status/flag, matching the Badge component's variants. */
 export type AttendanceTone = "success" | "destructive" | "warning" | "info" | "neutral";
 
@@ -454,7 +468,27 @@ export function attendanceBadges(
     ? { key: "on_duty", label: "On Duty", tone: "info" as AttendanceTone }
     : { key: day.status, ...STATUS_LABELS[day.status] };
 
-  const badges = [primary, ...day.flags.map((f) => ({ key: f, ...FLAG_LABELS[f] }))];
+  // Late Start and Early Leaving carry HOW LONG. Both numbers were already being
+  // calculated for every day and dropped at render time, which left an admin
+  // reading "Late Start" with no way to tell twenty minutes from two hours
+  // except by opening the row. The duration is display only — see
+  // `attendanceMatchLabels`, which the filter uses and which stays plain.
+  const flagMinutes: Partial<Record<AttendanceFlag, number>> = {
+    late_start: day.lateByMinutes,
+    early_leaving: day.leftEarlyByMinutes,
+  };
+  const badges = [
+    primary,
+    ...day.flags.map((f) => {
+      const base = FLAG_LABELS[f];
+      const minutes = flagMinutes[f];
+      return {
+        key: f,
+        ...base,
+        label: minutes && minutes > 0 ? `${base.label} (${formatFlagMinutes(minutes)})` : base.label,
+      };
+    }),
+  ];
 
   if (day.leave && day.status !== "on_leave") {
     badges.push({
@@ -499,9 +533,25 @@ export const ATTENDANCE_STATUS_OPTIONS = [
   { label: "Worked on Leave", value: "Worked on Leave" },
 ];
 
-/** Every label that applies to a day — primary status plus flags. Used for filtering. */
+/**
+ * Every label that applies to a day — primary status plus flags. Used for filtering.
+ *
+ * Built from the BARE labels, deliberately not from `attendanceBadges`: those now
+ * read "Late Start (20 min)", and a filter comparing them to the dropdown's
+ * "Late Start" would match nothing — every saved attendance filter would
+ * quietly stop finding the days it was built for.
+ */
 export function attendanceMatchLabels(day: AttendanceDay): string[] {
-  return attendanceBadges(day).map((b) => b.label);
+  const primary = day.stillOnDuty ? "On Duty" : STATUS_LABELS[day.status].label;
+  const rest = attendanceBadges(day)
+    .slice(1)
+    .map((b) => b.label);
+  return [
+    primary,
+    ...day.flags.map((f) => FLAG_LABELS[f].label),
+    // Leave and holiday badges carry no duration, so they are taken as rendered.
+    ...rest.filter((label) => !day.flags.some((f) => label.startsWith(FLAG_LABELS[f].label))),
+  ];
 }
 
 /** "6h 45m" / "45min" / "-" */

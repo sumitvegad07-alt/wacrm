@@ -60,6 +60,15 @@ const DSR_COLUMNS = [
   'order_amount',
   'order_quantity',
   'payment_collected',
+  // The expense money, beside the payment money. Registered and computing since
+  // the module shipped, but off every default line until 2026-12-22 — so an
+  // admin reading the DSR could see what a rep COLLECTED and not what the same
+  // day cost. Rejected is deliberately left off: three money columns answer the
+  // question ("what is owed, what is waiting on me, what did I agree to"), and
+  // a fourth is available in Manage Column for the day somebody asks.
+  'expense_claimed',
+  'expense_pending',
+  'expense_approved',
   'new_leads',
   'lead_visits',
   'quotation_amount',

@@ -1,0 +1,203 @@
+
+[1m== Rebuilding cluster at /tmp/ozzo-pgtest[0m
+
+[1m== Supabase primitives[0m
+
+[1m== Applying migrations[0m
+  ERROR in 001_initial_schema.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/001_initial_schema.sql:422: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 008_profile_avatars_storage.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/008_profile_avatars_storage.sql:27: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/008_profile_avatars_storage.sql:35: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/008_profile_avatars_storage.sql:43: ERROR:  relation "storage.objects" does not exist
+  ERROR in 009_message_actions.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/009_message_actions.sql:114: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 010_flows.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/010_flows.sql:280: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 016_flow_media.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/016_flow_media.sql:83: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/016_flow_media.sql:90: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/016_flow_media.sql:98: ERROR:  relation "storage.objects" does not exist
+  ERROR in 020_account_sharing_followups.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/020_account_sharing_followups.sql:89: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/020_account_sharing_followups.sql:104: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/020_account_sharing_followups.sql:119: ERROR:  relation "storage.objects" does not exist
+  ERROR in 023_chat_media.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/023_chat_media.sql:71: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/023_chat_media.sql:86: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/023_chat_media.sql:98: ERROR:  relation "storage.objects" does not exist
+  ERROR in 024_member_presence.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/024_member_presence.sql:101: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 027_tasks_module.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/027_tasks_module.sql:101: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/027_tasks_module.sql:106: ERROR:  relation "storage.objects" does not exist
+  ERROR in 030_product_image_bucket.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/030_product_image_bucket.sql:16: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/030_product_image_bucket.sql:22: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/030_product_image_bucket.sql:27: ERROR:  relation "storage.objects" does not exist
+  ERROR in 036_ai_knowledge_base.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/036_ai_knowledge_base.sql:7: ERROR:  extension "vector" is not available
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/036_ai_knowledge_base.sql:53: ERROR:  type "vector" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/036_ai_knowledge_base.sql:56: ERROR:  relation "kb_chunks" does not exist
+  ERROR in 042_field_force_automation_updates.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/042_field_force_automation_updates.sql:19: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/042_field_force_automation_updates.sql:23: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/042_field_force_automation_updates.sql:28: ERROR:  relation "storage.objects" does not exist
+  ERROR in 043_mobile_app_support.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/043_mobile_app_support.sql:80: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 047_make_buckets_public.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/047_make_buckets_public.sql:5: ERROR:  relation "storage.buckets" does not exist
+  ERROR in 048_make_attendance_selfies_public.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/048_make_attendance_selfies_public.sql:5: ERROR:  relation "storage.buckets" does not exist
+  ERROR in 059_expense_storage_bucket.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/059_expense_storage_bucket.sql:4: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/059_expense_storage_bucket.sql:9: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/059_expense_storage_bucket.sql:14: ERROR:  relation "storage.objects" does not exist
+  ERROR in 062_odometer_and_rate_tiers.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/062_odometer_and_rate_tiers.sql:69: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/062_odometer_and_rate_tiers.sql:74: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/062_odometer_and_rate_tiers.sql:78: ERROR:  relation "storage.objects" does not exist
+  ERROR in 065_odometer_bucket_public.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/065_odometer_bucket_public.sql:6: ERROR:  relation "storage.buckets" does not exist
+  ERROR in 20260805234500_profile_avatars_rls.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260805234500_profile_avatars_rls.sql:2: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260805234500_profile_avatars_rls.sql:5: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260805234500_profile_avatars_rls.sql:8: ERROR:  relation "storage.objects" does not exist
+  ERROR in 20260806234000_add_tenant_announcements.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260806234000_add_tenant_announcements.sql:47: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260806234000_add_tenant_announcements.sql:55: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260806234000_add_tenant_announcements.sql:59: ERROR:  relation "storage.objects" does not exist
+  ERROR in 20260814000000_create_payment_attachments_bucket.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814000000_create_payment_attachments_bucket.sql:4: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814000000_create_payment_attachments_bucket.sql:11: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814000000_create_payment_attachments_bucket.sql:17: ERROR:  relation "storage.objects" does not exist
+  ERROR in 20260814190000_payment_hardening.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814190000_payment_hardening.sql:20: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814190000_payment_hardening.sql:49: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260814190000_payment_hardening.sql:57: ERROR:  relation "storage.objects" does not exist
+  ERROR in 20260816190000_document_template_assignments.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260816190000_document_template_assignments.sql:169: ERROR:  relation "storage.buckets" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260816190000_document_template_assignments.sql:176: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260816190000_document_template_assignments.sql:184: ERROR:  relation "storage.objects" does not exist
+  ERROR in 20260816230000_saved_reports_single_default_view.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260816230000_saved_reports_single_default_view.sql:29: ERROR:  column "is_default" of relation "saved_reports" does not exist
+  ERROR in 20260818230000_custom_values_missing_rls.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818230000_custom_values_missing_rls.sql:18: ERROR:  relation "public.deal_custom_values" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818230000_custom_values_missing_rls.sql:25: ERROR:  relation "public.deal_custom_values" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818230000_custom_values_missing_rls.sql:36: ERROR:  relation "public.deal_custom_values" does not exist
+  ERROR in 20260818250000_tenant_health_rpc.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818250000_tenant_health_rpc.sql:68: ERROR:  column u.last_sign_in_at does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818250000_tenant_health_rpc.sql:70: ERROR:  function public.admin_tenant_health() does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260818250000_tenant_health_rpc.sql:71: ERROR:  function public.admin_tenant_health() does not exist
+  ERROR in 20260822120000_universal_import_framework_v1.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260822120000_universal_import_framework_v1.sql:144: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 20260830120000_ask_ozzo_support_copilot_v1.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260830120000_ask_ozzo_support_copilot_v1.sql:19: ERROR:  extension "vector" is not available
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260830120000_ask_ozzo_support_copilot_v1.sql:47: ERROR:  type "vector" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260830120000_ask_ozzo_support_copilot_v1.sql:51: ERROR:  relation "public.ozzo_doc_chunks" does not exist
+  ERROR in 20260909180000_normalize_field_layout_all_tenants.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260909180000_normalize_field_layout_all_tenants.sql:103: ERROR:  invalid reference to FROM-clause entry for table "f"
+  ERROR in 20260913120000_perf_rls_initplan_optimization.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913120000_perf_rls_initplan_optimization.sql:19: ERROR:  function data_scope_extends(uuid, uuid) does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913120000_perf_rls_initplan_optimization.sql:27: ERROR:  function account_has_line(uuid, text) does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913120000_perf_rls_initplan_optimization.sql:45: ERROR:  function account_has_line(uuid, text) does not exist
+  ERROR in 20260913121000_perf_index_foreign_keys.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913121000_perf_index_foreign_keys.sql:30: ERROR:  relation "public.deal_custom_values" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913121000_perf_index_foreign_keys.sql:61: ERROR:  relation "public.kb_chunks" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260913121000_perf_index_foreign_keys.sql:62: ERROR:  relation "public.kb_chunks" does not exist
+  ERROR in 20260918120000_notifications_foundation.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260918120000_notifications_foundation.sql:368: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 20260918160000_notification_pipeline_pgcron.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260918160000_notification_pipeline_pgcron.sql:189: ERROR:  schema "cron" does not exist
+  ERROR in 20260918180000_fix_collaborator_visibility.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260918180000_fix_collaborator_visibility.sql:48: ERROR:  function data_scope_allows(uuid, uuid) does not exist
+  ERROR in 20260918200000_notification_push_send.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260918200000_notification_push_send.sql:59: ERROR:  schema "cron" does not exist
+  ERROR in 20260929120000_restore_storage_object_policies.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260929120000_restore_storage_object_policies.sql:42: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260929120000_restore_storage_object_policies.sql:46: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260929120000_restore_storage_object_policies.sql:48: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+  ERROR in 20260929155000_fsm_import_customer_assets.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20260929155000_fsm_import_customer_assets.sql:58: ERROR:  import_commit on this database does not carry the customer_code / optional-field changes this migration was built on. Do not apply. Export the live body (pg_get_functiondef) and rebase this file on it.
+  ERROR in 20261004070000_mcp_detail_views.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261004070000_mcp_detail_views.sql:64: ERROR:  column e.odometer_start does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261004070000_mcp_detail_views.sql:67: ERROR:  relation "mcp_expense_details" does not exist
+  ERROR in 20261004080000_mcp_phase2_views.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261004080000_mcp_phase2_views.sql:181: ERROR:  column s.is_active does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261004080000_mcp_phase2_views.sql:183: ERROR:  relation "mcp_scheme_details" does not exist
+  ERROR in 20261005160000_customer_also_assigned_to.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261005160000_customer_also_assigned_to.sql:55: ERROR:  function data_scope_extends(uuid, uuid) does not exist
+  ERROR in 20261012120000_search_text_batch2.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012120000_search_text_batch2.sql:69: ERROR:  trigger "trg_leads_sync_company" for table "leads" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012120000_search_text_batch2.sql:77: ERROR:  trigger "trg_leads_sync_company" for table "leads" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012120000_search_text_batch2.sql:99: ERROR:  relation "public.task_custom_values" does not exist
+  ERROR in 20261012130000_custom_values_jsonb.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012130000_custom_values_jsonb.sql:102: ERROR:  relation "public.task_custom_values" does not exist
+  ERROR in 20261012160000_quotation_version_chain.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012160000_quotation_version_chain.sql:87: ERROR:  column q.parent_id does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012160000_quotation_version_chain.sql:89: ERROR:  function public.quotation_version_chain(uuid) does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261012160000_quotation_version_chain.sql:90: ERROR:  function public.quotation_version_chain(uuid) does not exist
+  ERROR in 20261017100000_revenue_outreach.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261017100000_revenue_outreach.sql:169: ERROR:  relation "storage.buckets" does not exist
+  ERROR in 20261030120000_realtime_core_list_tables.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261030120000_realtime_core_list_tables.sql:80: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 20261031150000_realtime_restore_remaining.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261031150000_realtime_restore_remaining.sql:91: ERROR:  publication "supabase_realtime" does not exist
+  ERROR in 20261116120000_portal_payment_detail_and_proof.sql
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261116120000_portal_payment_detail_and_proof.sql:241: ERROR:  relation "storage.objects" does not exist
+      psql:C:/Wacrm/wacrm-web/supabase/migrations/20261116120000_portal_payment_detail_and_proof.sql:254: ERROR:  relation "storage.objects" does not exist
+  349 migrations applied, 47 reported errors
+
+[1m== Running scenarios[0m
+  00_fixture
+  10_buying_status
+      psql:C:/Wacrm/wacrm-web/supabase/tests/10_buying_status.sql:31: ERROR:  Illegal order status transition: Cancelled -> Pending
+  20_mapping_codes_territory
+  30_territory_coverage_rls
+  40_area_channel_mapping
+  50_rights_and_many_holders
+  60_dms_foundation
+  70_dashboard_viewer_scope
+  70_portal_visibility
+  75_portal_list_filters
+  71_portal_customer_create
+  72_portal_place_order
+  74_portal_payments_write
+  76_portal_dispatch_write
+  77_portal_reports
+  89_dms_rights
+  80_partner_rights
+  81_partner_leads
+  82_partner_lead_parity
+  83_partner_customers
+  84_partner_activity
+  85_partner_convert_and_territories
+  86_partner_proposal_account
+  87_website_lead_intake
+  88_custom_features
+  90_partner_accounting
+  91_dms_delivery
+  92_dms_order_status
+  93_full_access_role_guard
+  94_travelled_distance
+  95_sequences_and_convert
+  96_punch_notifications
+  97_owner_app_push
+  98_owner_alert_rules
+  97_target_management
+      psql:C:/Wacrm/wacrm-web/supabase/tests/97_target_management.sql:33: ERROR:  function public.app_account_tz(uuid) does not exist
+      TRUNCATED: recorded 0 of 17 scenarios - the file aborted early.
+  98_shift_management
+  99_report_category_split
+
+[1m== Results[0m
+ passed | failed 
+--------+--------
+    959 |      0
+(1 row)
+
+ scenario | detail 
+----------+--------
+(0 rows)
+
+FAILED: a scenario file aborted early - see TRUNCATED above.

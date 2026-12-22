@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   attendanceBadges,
+  attendanceMatchLabels,
   attendancePrimaryLabel,
   computeAttendanceDay,
   formatWorkedMinutes,
@@ -203,10 +204,12 @@ describe("computeAttendanceDay — combined problems", () => {
 describe("attendanceBadges", () => {
   it("puts the status first, then each flag", () => {
     const d = compute([{ started_at: at(11, 0), ended_at: at(15, 0) }]);
+    // The two flags carry their duration since 2026-12-22; the point of this
+    // test is the ORDER — status first, then each flag.
     expect(attendanceBadges(d).map((b) => b.label)).toEqual([
       "Short Present",
-      "Late Start",
-      "Early Leaving",
+      "Late Start (1h 45m)",
+      "Early Leaving (2h 45m)",
     ]);
   });
 
@@ -529,5 +532,71 @@ describe("computeAttendanceDay — extra hours", () => {
     expect(d.extraMinutes).toBe(20);
     expect(d.extraCapped).toBe(false);
     expect(d.uncappedExtraMinutes).toBe(20);
+  });
+});
+
+// ============================================================
+// "Late Start" alone does not answer the question an admin asks next.
+//
+// Founder, 2026-12-22: "currently we are showing early leaving and late start
+// can we show the duration ... 10:00 am is punch-in time and user punched-in at
+// 10:20 that it should show Late start (20 Minn)".
+//
+// Both numbers were already being calculated for every day and then dropped on
+// the floor at render time. The badge now carries them. The FILTER must keep
+// matching the plain label, or every saved "Late Start" filter stops matching
+// the day it was built for.
+// ============================================================
+describe("late start and early leaving carry their duration", () => {
+  /** 10:00–19:00 shift, no grace, so the arithmetic in the test is the obvious one. */
+  const shift = { start_time: "10:00", end_time: "19:00", grace_minutes: 0, working_days: [0, 1, 2, 3, 4, 5, 6] };
+  const day = new Date("2026-12-22T00:00:00");
+  const at = (hhmm: string) => `2026-12-22T${hhmm}:00`;
+
+  const labelsFor = (inAt: string, outAt: string) =>
+    attendanceBadges(
+      computeAttendanceDay({
+        sessions: [{ started_at: at(inAt), ended_at: at(outAt) }],
+        day,
+        settings: shift as never,
+        nowMs: new Date(at("20:00")).getTime(),
+      }),
+    ).map((b) => b.label);
+
+  it("says how late the rep was", () => {
+    expect(labelsFor("10:20", "19:00")).toContain("Late Start (20 min)");
+  });
+
+  it("says how early the rep left", () => {
+    expect(labelsFor("10:00", "18:25")).toContain("Early Leaving (35 min)");
+  });
+
+  it("reads an hour and more in hours and minutes", () => {
+    expect(labelsFor("11:30", "19:00")).toContain("Late Start (1h 30m)");
+  });
+
+  it("carries both on a day that was both", () => {
+    const labels = labelsFor("10:10", "18:50");
+    expect(labels).toContain("Late Start (10 min)");
+    expect(labels).toContain("Early Leaving (10 min)");
+  });
+
+  it("leaves the other badges alone", () => {
+    expect(labelsFor("10:00", "19:00")).toEqual(["Present"]);
+  });
+
+  it("keeps the FILTER matching the plain label", () => {
+    const d = computeAttendanceDay({
+      sessions: [{ started_at: at("10:20"), ended_at: at("18:25") }],
+      day,
+      settings: shift as never,
+      nowMs: new Date(at("20:00")).getTime(),
+    });
+    // What the filter dropdown offers must be what the row matches on.
+    expect(attendanceMatchLabels(d)).toContain("Late Start");
+    expect(attendanceMatchLabels(d)).toContain("Early Leaving");
+    for (const label of attendanceMatchLabels(d)) {
+      expect(label).not.toMatch(/\(/);
+    }
   });
 });

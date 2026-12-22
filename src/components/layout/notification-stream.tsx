@@ -203,6 +203,12 @@ export function NotificationStreamProvider({ children }: { children: React.React
     const { data } = await supabase
       .from("notifications")
       .select("id, category, title, body, data, read_at, created_at")
+      // The CRM's own alerts only. The founder carries a second, private app
+      // (ozzo-owner) signed in as the SAME user, and its alerts are about
+      // OZZO's own business -- its leads, its money. Without this they appear
+      // in the CRM bell as well, which is the web half of the separation
+      // migration 20261216180000 made for push.
+      .eq("app", "ozzo-crm")
       .order("created_at", { ascending: false })
       .limit(30);
     if (!data) return;

@@ -83,13 +83,28 @@ export async function GET(req: NextRequest) {
  * writable by `authenticated` (see migration 20260818200000), so this is the
  * only path that can change it — and now only the platform founder may call it.
  */
+// The status vocabulary is fixed by profiles_status_check
+// (20260823120000). Listed here so a wrong value is refused with a sentence
+// instead of a Postgres constraint error.
+const USER_STATUSES = ["active", "inactive", "suspended", "terminated"] as const;
+
 export async function PATCH(req: NextRequest) {
   try {
     const ctx = await requireFounder();
-    const { id, is_superadmin } = await req.json();
+    const { id, is_superadmin, status } = await req.json();
 
-    if (!id || typeof is_superadmin !== "boolean") {
+    const changingFlag = typeof is_superadmin === "boolean";
+    const changingStatus = status !== undefined;
+
+    if (!id || (!changingFlag && !changingStatus)) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+
+    if (changingStatus && !(USER_STATUSES as readonly string[]).includes(status)) {
+      return NextResponse.json(
+        { error: `Unknown status. Expected one of: ${USER_STATUSES.join(", ")}` },
+        { status: 400 },
+      );
     }
 
     const admin = serviceClient();
@@ -102,16 +117,37 @@ export async function PATCH(req: NextRequest) {
       .eq("id", id)
       .single();
 
-    if (target?.user_id === ctx.userId && !is_superadmin) {
+    if (target?.user_id === ctx.userId && changingFlag && !is_superadmin) {
       return NextResponse.json(
         { error: "You cannot remove your own superadmin access" },
         { status: 400 },
       );
     }
 
+    // The same reasoning for status: switching your own profile to anything
+    // but active would end your access to the panel, and nothing in the UI
+    // could put it back.
+    if (target?.user_id === ctx.userId && changingStatus && status !== "active") {
+      return NextResponse.json(
+        { error: "You cannot switch your own account off" },
+        { status: 400 },
+      );
+    }
+
+    // Only what was actually sent. A status change must not quietly rewrite
+    // the superadmin flag to `undefined`, and vice versa.
+    //
+    // SEATS: `inactive` and `terminated` FREE the seat; `suspended` does not,
+    // because a suspension is temporary and the company is still billed.
+    // See src/lib/billing/seats.ts -- this route is now a second way to
+    // change that number, so the two must agree.
+    const patch: Record<string, unknown> = {};
+    if (changingFlag) patch.is_superadmin = is_superadmin;
+    if (changingStatus) patch.status = status;
+
     const { error } = await admin
       .from("profiles")
-      .update({ is_superadmin })
+      .update(patch)
       .eq("id", id);
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
