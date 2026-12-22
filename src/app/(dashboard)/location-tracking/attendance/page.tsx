@@ -117,6 +117,9 @@ export default function UserAttendancePage() {
   const tableView = useTableView(TABLE_KEYS[activeTab], {});
   const { filterState } = tableView;
   const [shift, setShift] = useState(DEFAULT_TRACKING);
+  /** People on a shift of their own today, so the header does not claim the
+   *  company shift judges everybody. */
+  const [ownShiftCount, setOwnShiftCount] = useState(0);
   /**
    * Everything the Days and Monthly tabs need, exactly as it came back from the database.
    *
@@ -259,6 +262,27 @@ export default function UserAttendancePage() {
     // nobody while looking perfectly healthy on the admin screen. Do not
     // re-inline it.
     const byProfile = buildAssignmentsByProfile(assignmentRows as RawAssignmentRow[]);
+
+    // Local date parts, never toISOString(): in IST that is the previous day,
+    // which would read every assignment starting today as not yet in force.
+    const todayKey = () => {
+      const n = new Date();
+      const p2 = (x: number) => String(x).padStart(2, "0");
+      return `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())}`;
+    };
+
+    // How many people are judged against something OTHER than the company
+    // shift today. Shown in the header so the rule on screen matches the rule
+    // actually applied.
+    setOwnShiftCount(
+      [...byProfile.values()].filter((list) =>
+        list.some(
+          (a) =>
+            a.effectiveFrom <= todayKey() &&
+            (a.effectiveTo === null || a.effectiveTo >= todayKey()),
+        ),
+      ).length,
+    );
 
     const calendarFor = (profileId: string) =>
       calendars.get(profileId) ?? {
@@ -1113,14 +1137,27 @@ export default function UserAttendancePage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">User Attendance</h1>
-          {/* Make the rule visible. Without this, "Late Start" is an unexplained accusation. */}
+          {/* Make the rule visible. Without this, "Late Start" is an unexplained accusation.
+              And once Multiple Shifts is on, naming ONE shift for the whole page is an
+              accusation against the wrong clock: a rep on 22:00–06:00 is judged against their
+              own shift, not this one. The line now says which it is. */}
           <p className="mt-1 text-sm text-muted-foreground">
             Measured against the{" "}
             <Link href="/settings" className="text-primary hover:underline">
-              configured shift
+              {ownShiftCount > 0 ? "company shift" : "configured shift"}
             </Link>{" "}
             {formatHHMM(shift.start_time)} – {formatHHMM(shift.end_time)}
-            {shift.grace_minutes > 0 && <> with {shift.grace_minutes} min grace</>}.
+            {shift.grace_minutes > 0 && <> with {shift.grace_minutes} min grace</>}
+            {ownShiftCount > 0 ? (
+              <>
+                {" "}
+                &mdash; except {ownShiftCount}{" "}
+                {ownShiftCount === 1 ? "person who is" : "people who are"} on their own shift,
+                judged against that instead.
+              </>
+            ) : (
+              "."
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
