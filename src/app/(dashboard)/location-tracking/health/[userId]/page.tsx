@@ -29,6 +29,7 @@ import {
 import { ISSUE_CATALOG, resolveIssueFix, isBatteryIssue, type Severity } from "@/lib/location/tracking-issues";
 import { normalizeTrackingSettings } from "@/lib/location/tracking-window";
 import { resolveGuide } from "@/lib/location/oem-battery-guides";
+import { batteryOptimizationState } from "@/lib/location/battery-optimization-state";
 
 function sevBadge(sev: Severity) {
   if (sev === "high") return <Badge variant="destructive">High</Badge>;
@@ -47,15 +48,29 @@ function fmtTime(iso: string) {
 }
 
 /** One label/value row in the device snapshot card. `ok` drives the check/cross tint. */
-function SnapshotRow({ label, value, ok }: { label: string; value: string; ok?: boolean | null }) {
+function SnapshotRow({
+  label,
+  value,
+  ok,
+  hint,
+}: {
+  label: string;
+  value: string;
+  ok?: boolean | null;
+  /** One plain sentence saying what to do. Only set where there IS something to do. */
+  hint?: string | null;
+}) {
   return (
-    <div className="flex items-center justify-between border-b border-border/60 py-2 last:border-0">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-        {ok === true && <Check className="size-4 text-success" />}
-        {ok === false && <X className="size-4 text-destructive" />}
-        {value}
-      </span>
+    <div className="border-b border-border/60 py-2 last:border-0">
+      <div className="flex items-center justify-between">
+        <span className="text-sm text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+          {ok === true && <Check className="size-4 text-success" />}
+          {ok === false && <X className="size-4 text-destructive" />}
+          {value}
+        </span>
+      </div>
+      {hint && <p className="mt-1 text-xs leading-snug text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -70,7 +85,7 @@ export default function AgentHealthDetailPage() {
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
   const [name, setName] = useState("Agent");
   const [health, setHealth] = useState<AgentHealth | null>(null);
-  const [snapshot, setSnapshot] = useState<HealthSnapshot & { manufacturer?: string | null; model?: string | null; os_version?: string | null; battery_pct?: number | null; is_charging?: boolean | null } | null>(null);
+  const [snapshot, setSnapshot] = useState<HealthSnapshot & { manufacturer?: string | null; model?: string | null; os_version?: string | null; android_api_level?: number | null; battery_pct?: number | null; is_charging?: boolean | null } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -303,7 +318,22 @@ export default function AgentHealthDetailPage() {
                     <SnapshotRow label="App version" value={snapshot.app_version || "—"} />
                     <SnapshotRow label="Location services" value={snapshot.location_services_on ? "On" : "Off"} ok={snapshot.location_services_on} />
                     <SnapshotRow label="Background location" value={snapshot.bg_location_permission || "—"} ok={snapshot.bg_location_permission == null ? null : snapshot.bg_location_permission === "granted"} />
-                    <SnapshotRow label="Battery optimization" value={snapshot.battery_optimization_on == null ? "Unknown" : snapshot.battery_optimization_on ? "On (bad)" : "Off (good)"} ok={snapshot.battery_optimization_on == null ? null : !snapshot.battery_optimization_on} />
+                    {/* Never the bare word "Unknown" — see lib/location/battery-optimization-state.ts. */}
+                    {(() => {
+                      const b = batteryOptimizationState({
+                        on: snapshot.battery_optimization_on,
+                        androidApiLevel: (snapshot as any).android_api_level,
+                        manufacturer: snapshot.manufacturer,
+                      });
+                      return (
+                        <SnapshotRow
+                          label="Battery optimization"
+                          value={b.label}
+                          ok={b.ok}
+                          hint={b.hint}
+                        />
+                      );
+                    })()}
                     <SnapshotRow label="Battery saver" value={snapshot.low_power_mode == null ? "—" : snapshot.low_power_mode ? "On" : "Off"} ok={snapshot.low_power_mode == null ? null : !snapshot.low_power_mode} />
                   </div>
                 ) : (

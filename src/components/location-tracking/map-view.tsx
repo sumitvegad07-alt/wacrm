@@ -388,7 +388,7 @@ export default function MapView({
   // animate the new path from wherever the old one happened to be.
   useEffect(() => {
     setPlaying(false);
-  }, [routes]);
+  }, [routes, points]);
 
   if (!isMounted)
     return <div className="bg-muted h-full w-full animate-pulse" />;
@@ -398,6 +398,23 @@ export default function MapView({
   const polylinePositions = points.map(
     (p) => [p.lat, p.lng] as [number, number]
   );
+
+  /**
+   * What the rider animates along.
+   *
+   * The road-snapped route when we have one, and otherwise the rep's own GPS
+   * trail. Playback used to be wired to `routes` ONLY, so when OpenRouteService
+   * changed its hostname and every routing call started failing, the "Play
+   * route" button quietly vanished from the Live Feed — the map still had the
+   * whole day's path on it, drawn as the dashed trail, and simply refused to
+   * play it. A map that can draw a path can play it; an upstream outage must
+   * cost us the smooth road line, never the control itself.
+   */
+  const playbackPath: [number, number][] =
+    routes[0]?.coordinates && routes[0].coordinates.length > 1
+      ? routes[0].coordinates
+      : polylinePositions;
+  const canPlay = playbackPath.length > 1;
 
   return (
     <div className="relative z-0 h-full w-full">
@@ -481,22 +498,24 @@ export default function MapView({
                   interactive={false}
                 />
               ))}
-              {idx === 0 && (
-                <RoutePlayer
-                  coords={route.coordinates}
-                  color={color}
-                  playing={playing}
-                  onFinish={() => setPlaying(false)}
-                />
-              )}
             </Fragment>
           );
         })}
+
+        {/* One player, fed by whichever path we have — see `playbackPath`. */}
+        {canPlay && (
+          <RoutePlayer
+            coords={playbackPath}
+            color={routes[0]?.color || ROUTE_BLUE}
+            playing={playing}
+            onFinish={() => setPlaying(false)}
+          />
+        )}
       </MapContainer>
 
       {/* Route playback. Off by default — the arrows already answer "which way", so this is for
           walking through a day, not the resting state of the map. */}
-      {routes.length > 0 && routes[0].coordinates.length > 1 && (
+      {canPlay && (
         <button
           onClick={() => setPlaying((p) => !p)}
           aria-label={playing ? 'Stop route playback' : 'Play route'}

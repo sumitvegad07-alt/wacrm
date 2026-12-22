@@ -37,6 +37,33 @@ function feedbackTone(type: string): string {
   return 'bg-amber-500/15 text-amber-600';
 }
 
+/**
+ * The newest ping that actually carries a battery level, or null if the day has
+ * none. `pings` arrives oldest-first, so this walks back from the end.
+ *
+ * Exists because `trace` pings — the great majority of a shift's rows — never
+ * report a battery level, so "the last ping" and "the last battery reading" are
+ * almost never the same row.
+ */
+function findLatestBatteryReading(
+  pings: PingRow[],
+): { battery_pct: number; recorded_at: string } | null {
+  for (let i = pings.length - 1; i >= 0; i--) {
+    const pct = pings[i].battery_pct;
+    if (pct != null) return { battery_pct: pct, recorded_at: pings[i].recorded_at };
+  }
+  return null;
+}
+
+/** "11:42 am" — when a reading was taken, for the battery chip's tooltip. */
+function clockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 /** "₹5.4K" / "₹560" — the tile is narrow, so large values are abbreviated. */
 function formatInr(amount: number): string {
   if (!amount) return '₹0';
@@ -233,6 +260,7 @@ export default function LocationDashboardPage() {
           // still sending — the founder's "kai baar (0) dikhta he". Null means
           // "not known yet" and prints as a dash.
           battery: null,
+          batteryAt: null,
           distance: 0,
           totalVisits: 0,
           totalCustomers: 0,
@@ -346,6 +374,28 @@ export default function LocationDashboardPage() {
       .eq('user_id', userId)
       .maybeSingle();
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Every tile below is dated by the row's OWN business date, not by when the
+    // row happened to be written. They used to all filter on `created_at`, and
+    // measured against production that was wrong far more often than it was
+    // right:
+    //
+    //   • tasks — 193 of 200 live tasks have a `due_date` on a different day
+    //     from `created_at`. So "Activity" was answering "how many activities
+    //     were TYPED today", not "how many are DUE today", and a rep who
+    //     finished a week-old visit plan read 0 of 0 all day.
+    //   • expenses — a claim entered today for yesterday's travel landed on
+    //     today, and `is_active` was never checked, so DELETED expenses were
+    //     still being added into Total / Approved / Pending.
+    //   • orders — `orders.date` is the order date and `created_at` is the sync
+    //     time; for a rep booking offline they are different days, and the
+    //     Orders list and the Order report both use `date`.
+    //
+    // The dating rules match the report engine exactly (tasks fall back to
+    // created_at when undated, the same as taskReportConfig), so the Live Feed
+    // and the reports can no longer give an admin two different answers about
+    // the same rep and the same day.
+    // ─────────────────────────────────────────────────────────────────────
     const [ordersRes, tasksRes, expensesRes] = await Promise.all([
       // ORDERS, not quotations. This tile is labelled "Orders" but was counting rows in
       // `quotations`, so a rep who booked real orders all day still read as 0. Also pulls
@@ -357,8 +407,8 @@ export default function LocationDashboardPage() {
             .from('orders')
             .select('id, total_amount')
             .eq('user_id', userId)
-            .gte('created_at', startStr)
-            .lte('created_at', endStr)
+            .gte('date', from)
+            .lte('date', to)
         : Promise.resolve({ data: [] as any[] }),
       // The column is `assigned_user_id`; `assigned_to` does not exist on tasks, so this
       // request 400'd every time and Activity was permanently 0.
@@ -366,15 +416,23 @@ export default function LocationDashboardPage() {
         .from('tasks')
         .select('status')
         .eq('assigned_user_id', userId)
-        .gte('created_at', startStr)
-        .lte('created_at', endStr),
+        // Soft-deleted rows are gone from every other screen; they must not
+        // quietly keep counting here. `not.is.false` and NOT `eq.true`, because
+        // rows written before the column existed carry NULL and `is_active =
+        // true` would silently drop every one of them.
+        .not('is_active', 'is', false)
+        .or(
+          `and(due_date.gte.${from},due_date.lte.${to}),` +
+            `and(due_date.is.null,created_at.gte.${startStr},created_at.lte.${endStr})`,
+        ),
       profile && showExpense
         ? supabase
             .from('expenses')
             .select('amount, status')
             .eq('employee_id', profile.id)
-            .gte('created_at', startStr)
-            .lte('created_at', endStr)
+            .not('is_active', 'is', false)
+            .gte('expense_date', from)
+            .lte('expense_date', to)
         : Promise.resolve({ data: [] as any[] }),
     ]);
 
@@ -471,16 +529,29 @@ export default function LocationDashboardPage() {
         }));
       allPoints = [...allPoints, ...formattedPoints];
 
-      // Update battery for selected user
+      // Update battery for selected user.
       if (pings.length > 0) {
         const lastPing = pings[pings.length - 1];
-        // Set it either way. Keeping the previous value when the newest ping
-        // carries no level is how a reading from hours ago stays on screen
-        // labelled as current; `null` prints as a dash, which is the truth.
-        setSelectedUser((prev: any) => ({
-          ...prev,
-          battery: lastPing.battery_pct ?? null,
-        }));
+
+        // NOT `lastPing.battery_pct`. The last ping of a shift is nearly always
+        // a `trace` breadcrumb, and trace pings carry NO battery by design —
+        // the phone is only asked for its level on the slower display ping
+        // (wacrm-mobile/lib/location.ts, recordTracePoint). On production 767
+        // of the last 1,000 pings were traces, so the panel read "— Battery"
+        // for almost every rep even though the battery was recorded all day.
+        //
+        // So: the newest ping that actually reported a level. Its time is kept
+        // alongside, because a number with no "as of" is how a reading from
+        // this morning passes for the current one.
+        const batteryPing = findLatestBatteryReading(pings);
+
+        if (isCurrent()) {
+          setSelectedUser((prev: any) => ({
+            ...prev,
+            battery: batteryPing?.battery_pct ?? null,
+            batteryAt: batteryPing?.recorded_at ?? null,
+          }));
+        }
         // Fetch address for last known location
         reverseGeocodeWithCache(lastPing.lat, lastPing.lng).then((result) => {
           if (result && isCurrent()) setUserAddress(result.shortAddress);
@@ -773,10 +844,25 @@ export default function LocationDashboardPage() {
                       <div className={`h-1.5 w-1.5 rounded-full ${selectedUser.status === 'active' ? 'bg-green-500 animate-pulse' : 'bg-zinc-500'}`} />
                       {selectedUser.status === 'active' ? 'Active' : 'Offline'}
                     </span>
-                    <span>•</span>
-                    <span>
-                      {selectedUser.battery == null ? '— Battery' : `${selectedUser.battery}% Battery`}
-                    </span>
+                    {/* No battery chip at all when nothing reported one.
+                        A dash where a percentage belongs is read as "the app is
+                        broken", and it was on screen for nearly every rep (see
+                        findLatestBatteryReading). Either the real number with
+                        the time it was taken, or nothing. */}
+                    {selectedUser.battery != null && (
+                      <>
+                        <span>•</span>
+                        <span
+                          title={
+                            selectedUser.batteryAt
+                              ? `Battery last reported at ${clockTime(selectedUser.batteryAt)}`
+                              : undefined
+                          }
+                        >
+                          {selectedUser.battery}% Battery
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -892,7 +978,7 @@ export default function LocationDashboardPage() {
                   Total
                 </div>
                 <div className="text-xs font-bold">
-                  ₹{selectedUser?.expenseTotal ?? 0}
+                  {formatInr(selectedUser?.expenseTotal ?? 0)}
                 </div>
               </div>
               <div className="border-border/50 flex-1 border-l text-center">
@@ -900,7 +986,7 @@ export default function LocationDashboardPage() {
                   Approved
                 </div>
                 <div className="text-xs font-bold text-green-600">
-                  ₹{selectedUser?.expenseApproved ?? 0}
+                  {formatInr(selectedUser?.expenseApproved ?? 0)}
                 </div>
               </div>
               <div className="border-border/50 flex-1 border-l text-center">
@@ -908,7 +994,7 @@ export default function LocationDashboardPage() {
                   Pending
                 </div>
                 <div className="text-xs font-bold text-orange-500">
-                  ₹{selectedUser?.expensePending ?? 0}
+                  {formatInr(selectedUser?.expensePending ?? 0)}
                 </div>
               </div>
             </div>

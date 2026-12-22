@@ -254,6 +254,10 @@ export function ModuleSettingsPanel() {
   const [trackingStart, setTrackingStart] = useState(DEFAULT_TRACKING.start_time);
   const [trackingEnd, setTrackingEnd] = useState(DEFAULT_TRACKING.end_time);
   const [trackingInterval, setTrackingInterval] = useState<number>(DEFAULT_TRACKING.interval_minutes);
+  // Device approval. TRUE is the default and the value every existing tenant
+  // has, because the stored key is absent for all of them and device_register()
+  // reads an absent key as "approval required" (migration 20261222150000).
+  const [deviceApprovalRequired, setDeviceApprovalRequired] = useState(true);
   const [trackingGrace, setTrackingGrace] = useState<number>(DEFAULT_TRACKING.grace_minutes);
 
   // Sync draft when moduleSettings change externally
@@ -294,6 +298,13 @@ export function ModuleSettingsPanel() {
         setGeoEnforceCheckIn(gf.enforce_check_in);
         setGeoEnforceCheckOut(gf.enforce_check_out);
         setGeoRadius(gf.radius_m);
+
+        // Only the exact word false turns the gate off, matching the SQL in
+        // device_register exactly. A malformed value must read as "on" in both
+        // places or the screen and the server would disagree.
+        setDeviceApprovalRequired(
+          String((s as Record<string, any>).device_settings?.require_approval) !== "false",
+        );
 
         const ts = normalizeTrackingSettings(s.tracking_settings);
             setTrackingStart(ts.start_time);
@@ -557,6 +568,10 @@ export function ModuleSettingsPanel() {
           working_days:
             baseSettings?.tracking_settings?.working_days ?? DEFAULT_TRACKING.working_days,
         },
+        device_settings: {
+          ...(baseSettings as Record<string, any> | undefined)?.device_settings,
+          require_approval: deviceApprovalRequired,
+        },
         order_settings: {
           ...baseSettings?.order_settings,
           hierarchy_enabled: hierarchyEnabled,
@@ -642,7 +657,7 @@ export function ModuleSettingsPanel() {
     // reporting success while the admin's choice is thrown away. Buying Status,
     // Customer mapping and Automatic codes all shipped broken this way on
     // 3 Nov 2026. module-settings.deps.test.ts now fails the build on it.
-  }, [accountId, draft, assignmentMode, hierarchyEnabled, gstEnabled, hsnEnabled, multiUnitEnabled, buyingStatusEnabled, dmsAllowCustomerCreate, mappingMode, codeSettings, productUniqueKey, customerUniqueKeys, leadUniqueKeys, amountDiscountBasis, geoFencingEnabled, geoVisitEnabled, geoAttendanceEnabled, geoEnforceCheckIn, geoEnforceCheckOut, geoRadius, levels, originalSettings, refreshModuleSettings, refreshProfile, supabase, trackingStart, trackingEnd, trackingInterval, trackingGrace]);
+  }, [accountId, draft, assignmentMode, hierarchyEnabled, gstEnabled, hsnEnabled, multiUnitEnabled, buyingStatusEnabled, dmsAllowCustomerCreate, mappingMode, codeSettings, productUniqueKey, customerUniqueKeys, leadUniqueKeys, amountDiscountBasis, geoFencingEnabled, geoVisitEnabled, geoAttendanceEnabled, geoEnforceCheckIn, geoEnforceCheckOut, geoRadius, levels, originalSettings, refreshModuleSettings, refreshProfile, supabase, trackingStart, trackingEnd, trackingInterval, trackingGrace, deviceApprovalRequired]);
 
   const handleDiscard = () => {
     setDraft({ ...moduleSettings });
@@ -668,6 +683,9 @@ export function ModuleSettingsPanel() {
     setGeoEnforceCheckIn(gf.enforce_check_in);
     setGeoEnforceCheckOut(gf.enforce_check_out);
     setGeoRadius(gf.radius_m);
+    setDeviceApprovalRequired(
+      String((originalSettings as Record<string, any>).device_settings?.require_approval) !== "false",
+    );
     const ts = normalizeTrackingSettings(originalSettings.tracking_settings);
     setTrackingStart(ts.start_time);
     setTrackingEnd(ts.end_time);
@@ -1063,6 +1081,36 @@ export function ModuleSettingsPanel() {
               <p className="text-xs text-muted-foreground">
                 Default is {DEFAULT_TRACKING.interval_minutes} minutes. Tracking starts at
                 punch-in and stops at punch-out.
+              </p>
+            </SettingsRow>
+
+            {/* New Phone Approval. Added 2026-12-22 after the founder reported being asked
+                to approve the SAME phone over and over.
+
+                The matching rule was not the fault — a phone is matched first by its install
+                id and then by its hardware fingerprint, and on production only 3 of 141 device
+                rows were pending, each a genuinely different handset. What goes wrong is that
+                the phone's identity gets LOST: app data is cleared, an Android build is
+                re-signed (moving from a sideloaded APK to the Play Store changes ANDROID_ID),
+                or an iPhone is reinstalled (which re-mints identifierForVendor). The app now
+                also keeps its install id in the phone's keychain, which cures most of that,
+                but not all of it — so the admin gets the switch. */}
+            <SettingsRow
+              label="New Phone Approval"
+              description="When this is on, the first phone an employee signs in on is trusted and any other phone waits for you to approve it in Team → Employees. Turn it off if your team changes or reinstalls phones often and the approvals are more trouble than they are worth."
+              control={
+                <ToggleRow
+                  label="Approve new phones"
+                  enabled={deviceApprovalRequired}
+                  onChange={setDeviceApprovalRequired}
+                  disabled={!canEditSettings}
+                />
+              }
+            >
+              <p className="text-xs text-muted-foreground">
+                {deviceApprovalRequired
+                  ? "A new phone shows a “waiting for approval” screen until you approve it."
+                  : "Anyone with a valid username and password can sign in on any phone straight away. A phone you have already rejected stays rejected."}
               </p>
             </SettingsRow>
 

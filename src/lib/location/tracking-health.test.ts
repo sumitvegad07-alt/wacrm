@@ -297,3 +297,46 @@ describe("computeAgentHealth", () => {
     expect(h.gaps.some((g) => g.issueCode === "bg_permission_missing")).toBe(true);
   });
 });
+
+describe("battery optimization is a standing fault, not only a gap cause", () => {
+  // Why this exists: the founder's clients looked at a green Tracking Health
+  // page and then asked why no location was arriving. Battery optimization is
+  // the usual answer, and until now it only ever surfaced as the EXPLANATION
+  // of a gap that had already happened. A phone that is going to stop tracking
+  // should be named before it does, not after.
+  it("raises battery_optimization with perfect coverage and no gaps", () => {
+    const h = computeAgentHealth({
+      sessions: [session(0, 60)],
+      // One ping every 10 minutes for an hour: nothing is wrong yet.
+      pings: [0, 10, 20, 30, 40, 50, 60].map((m) => ping(m)),
+      events: [],
+      latestSnapshot: snapshot({ battery_optimization_on: true }),
+    });
+
+    expect(h.gaps).toHaveLength(0);
+    expect(h.coveragePct).toBe(100);
+    expect(h.issueCodes).toContain("battery_optimization");
+  });
+
+  it("stays quiet when the phone reports the exemption is in place", () => {
+    const h = computeAgentHealth({
+      sessions: [session(0, 60)],
+      pings: [0, 10, 20, 30, 40, 50, 60].map((m) => ping(m)),
+      events: [],
+      latestSnapshot: snapshot({ battery_optimization_on: false }),
+    });
+    expect(h.issueCodes).not.toContain("battery_optimization");
+  });
+
+  it("stays quiet when the phone did not report either way", () => {
+    // An older build, or an iPhone. Silence is right here: inventing a fault
+    // from missing data is how a report loses an admin's trust.
+    const h = computeAgentHealth({
+      sessions: [session(0, 60)],
+      pings: [0, 10, 20, 30, 40, 50, 60].map((m) => ping(m)),
+      events: [],
+      latestSnapshot: snapshot({ battery_optimization_on: null }),
+    });
+    expect(h.issueCodes).not.toContain("battery_optimization");
+  });
+});

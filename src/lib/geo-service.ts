@@ -6,7 +6,23 @@
  */
 
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
-const ORS_BASE = "https://api.openrouteservice.org";
+/**
+ * OpenRouteService moved hosts.
+ *
+ * `api.openrouteservice.org` was deprecated on 2026-04-28 and now answers every
+ * request with **410 Gone** and an HTML page, not JSON. HeiGIT folded all of its
+ * APIs under one roof at `api.heigit.org/<service>`.
+ *
+ * What that outage actually cost, because it was silent: `getMultiPointRoute`
+ * returns null on a bad response, the Live Feed then sets `travelRoute` to `[]`,
+ * and the map's **"Play route" button only renders when a route exists**. So an
+ * upstream URL change read to an admin as "a button disappeared from my app".
+ * The road-snapped trail went with it and nobody was told. Live Feed now plays
+ * the raw GPS trail when routing is unavailable, so a repeat of this can never
+ * take the control away again — see components/location-tracking/map-view.tsx.
+ */
+const ORS_BASE =
+  process.env.NEXT_PUBLIC_ORS_BASE_URL || "https://api.heigit.org/openrouteservice";
 
 // ORS free tier key — replace with your own from https://openrouteservice.org/dev/#/signup
 const ORS_API_KEY = process.env.NEXT_PUBLIC_ORS_API_KEY || "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjZiNzJlZjc3ZjY1YjQxZjlhYTA3OTI4ZDdhZTNjZWJhIiwiaCI6Im11cm11cjY0In0=";

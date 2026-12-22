@@ -355,6 +355,18 @@ export function computeAgentHealth(input: ComputeHealthInput): AgentHealth {
 
   if (pings.some((p) => p.is_mocked)) codes.add("mock_location");
 
+  // Battery optimization is a fault in its own right, not only the explanation
+  // of a gap that has already happened. A phone with it switched on WILL be put
+  // to sleep sooner or later, so the admin is told while coverage still looks
+  // perfect rather than after a rep has gone dark for five hours.
+  //
+  // This only became possible on 2026-12-22: `battery_optimization_on` was
+  // hardcoded NULL by the mobile app until modules/ozzo-power was added, so
+  // the whole fleet reported "Unknown" and this check would have matched
+  // nobody. Still null-safe — an iPhone, or a phone on an older build, reports
+  // nothing and must not be accused of anything.
+  if (latestSnapshot?.battery_optimization_on === true) codes.add("battery_optimization");
+
   if (
     input.deviceAppVersion &&
     input.currentAppVersion &&

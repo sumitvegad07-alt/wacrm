@@ -135,7 +135,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   const provisionHandled = useRef(false);
   useEffect(() => {
     // Fire first-load provisioning for a fresh account. New signups start on a
-    // 'trialing' status (10-day trial), so 'active' alone would never provision
+    // 'trialing' status (7-day trial), so 'active' alone would never provision
     // them — include 'trialing' too.
     if (
       account &&
