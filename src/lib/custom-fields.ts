@@ -502,7 +502,10 @@ export function appendCustomFieldColumns<T extends Record<string, any>>(
         if (cf.field_type === 'checkbox') {
           return React.createElement('span', null, val === 'true' || val === true ? 'Yes' : 'No');
         }
-        if (cf.field_type === 'attachment') {
+        // A camera field stores the same thing an attachment does: the public
+        // URL of the uploaded file. Without this it fell through to String(val)
+        // and printed the whole storage URL across the row.
+        if (cf.field_type === 'attachment' || cf.field_type === 'camera') {
           return React.createElement(
             'a',
             {
@@ -512,7 +515,7 @@ export function appendCustomFieldColumns<T extends Record<string, any>>(
               className: 'text-primary hover:underline',
               onClick: (e: React.MouseEvent) => e.stopPropagation(),
             },
-            'View'
+            cf.field_type === 'camera' ? 'View Photo' : 'View'
           );
         }
         return React.createElement('span', null, String(val));

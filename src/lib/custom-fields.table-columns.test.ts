@@ -8,7 +8,14 @@
 import { describe, expect, it } from "vitest";
 import type { ColumnDef } from "@/components/ui/data-table/data-table-types";
 import type { CustomField } from "@/types";
-import { getVisibleTableColumns } from "./custom-fields";
+import { appendCustomFieldColumns, getVisibleTableColumns } from "./custom-fields";
+
+/** The columns a module gets for its own fields, with no built-in columns in the way. */
+function appendedColumns(fields: CustomField[], rows: Row[]): ColumnDef<Row>[] {
+  const columns: ColumnDef<Row>[] = [];
+  appendCustomFieldColumns(columns, fields, rows);
+  return columns;
+}
 
 type Row = Record<string, unknown>;
 
@@ -185,5 +192,43 @@ describe("getVisibleTableColumns — system key matching", () => {
       [],
     );
     expect(cols.map((c) => c.id)).toContain("actions");
+  });
+});
+
+// ============================================================
+// A camera field holds a URL, not words.
+//
+// The field builder offers "Camera (Photo / Image)" and both the web input and
+// (since 2026-12-22) the mobile check-out form upload the file and store its
+// public URL as the value. The table rendered `attachment` as a View link and
+// let `camera` fall through to String(val), so the column printed a 120-
+// character storage URL across the row.
+// ============================================================
+describe("a photo custom field shows a link, not its URL", () => {
+  const photoUrl = "https://x.supabase.co/storage/v1/object/public/custom-field-attachments/a.jpg";
+
+  const renderOf = (field_type: string) => {
+    const cf = field({ id: "pf", field_name: "Order photo", field_type, module_name: "customer_visit" });
+    const columns = appendedColumns([cf], [{ cf_pf: photoUrl }]);
+    const col = columns.find((c) => c.id === "cf_pf");
+    expect(col, "the field must get a column").toBeTruthy();
+    return col!.render!({ cf_pf: photoUrl } as Row) as React.ReactElement;
+  };
+
+  it("renders a camera field as an anchor to the stored file", () => {
+    const el = renderOf("camera");
+    expect(el.type).toBe("a");
+    expect((el.props as { href: string }).href).toBe(photoUrl);
+  });
+
+  it("still renders an attachment field as an anchor", () => {
+    const el = renderOf("attachment");
+    expect(el.type).toBe("a");
+    expect((el.props as { href: string }).href).toBe(photoUrl);
+  });
+
+  it("leaves a text field as text", () => {
+    const el = renderOf("text");
+    expect(el.type).toBe("span");
   });
 });
