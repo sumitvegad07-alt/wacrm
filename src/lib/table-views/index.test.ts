@@ -306,3 +306,63 @@ describe("parseConfig", () => {
     });
   });
 });
+
+describe("reconcileColumns places a NEW column where the code declares it", () => {
+  // 2026-12-22. A "Shift" column was added to the attendance table between
+  // "Name" and "Punch in time". Everybody who had ever opened Manage Columns
+  // had a saved layout, and the merge appended new ids to the END, so the
+  // column landed far off to the right past eight others. The founder hard
+  // refreshed, looked at the table, and still could not see it.
+  //
+  // A column's declared position is a design decision. The user's saved ORDER
+  // of the columns they have seen is theirs and is kept; a column they have
+  // never seen has no saved position to respect, so it goes where it was
+  // declared.
+  const cols = (...ids: string[]) => ids.map((id) => ({ id, label: id }) as never);
+
+  it("inserts after the declared neighbour instead of at the end", () => {
+    const declared = cols("name", "shift", "punchIn", "punchOut", "duration");
+    const stored = {
+      active: ["name", "punchIn", "punchOut", "duration"],
+      visible: ["name", "punchIn", "punchOut", "duration"],
+    };
+    const out = reconcileColumns(declared, stored);
+    expect(out.active).toEqual(["name", "shift", "punchIn", "punchOut", "duration"]);
+    expect(out.visible).toEqual(["name", "shift", "punchIn", "punchOut", "duration"]);
+  });
+
+  it("puts a new FIRST column first, not last", () => {
+    const declared = cols("picked", "name", "punchIn");
+    const out = reconcileColumns(declared, {
+      active: ["name", "punchIn"],
+      visible: ["name", "punchIn"],
+    });
+    expect(out.active).toEqual(["picked", "name", "punchIn"]);
+  });
+
+  it("keeps the order the user themself chose", () => {
+    const declared = cols("name", "shift", "punchIn", "duration");
+    const out = reconcileColumns(declared, {
+      // the user dragged duration to the front
+      active: ["duration", "punchIn", "name"],
+      visible: ["duration", "punchIn", "name"],
+    });
+    // shift follows its declared neighbour `name`, and the user's own
+    // arrangement of the other three is untouched.
+    expect(out.active).toEqual(["duration", "punchIn", "name", "shift"]);
+  });
+
+  it("still hides a new column that asks to be hidden by default", () => {
+    const declared = [
+      { id: "name", label: "name" },
+      { id: "secret", label: "secret", visibleByDefault: false },
+      { id: "punchIn", label: "punchIn" },
+    ] as never[];
+    const out = reconcileColumns(declared, {
+      active: ["name", "punchIn"],
+      visible: ["name", "punchIn"],
+    });
+    expect(out.active).toEqual(["name", "secret", "punchIn"]);
+    expect(out.visible).toEqual(["name", "punchIn"]);
+  });
+});

@@ -409,6 +409,11 @@ export default function UserAttendancePage() {
       return {
         id: p.user_id,
         name: p.full_name || "Unknown",
+        // Which clock this row was judged against. Added 2026-12-22: the
+        // header only gave a COUNT of people on their own shift, so there was
+        // no way to see WHO was on WHICH shift, or to tell a real late start
+        // from a night read against the wrong hours.
+        shiftName: dayRules.shiftName,
         rawPunchIn: attendance.firstPunchIn,
         rawPunchOut: attendance.lastPunchOut,
         punchIn: asTime(attendance.firstPunchIn),
@@ -573,6 +578,16 @@ export default function UserAttendancePage() {
       label: "Name",
       type: "text",
       render: (row) => <span className="font-medium">{row.name}</span>
+    },
+    {
+      id: "shiftName",
+      label: "Shift",
+      type: "text",
+      render: (row) => (
+        <span className="whitespace-nowrap text-xs text-muted-foreground">
+          {row.shiftName}
+        </span>
+      )
     },
     {
       id: "punchIn",

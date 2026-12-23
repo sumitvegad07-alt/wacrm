@@ -224,7 +224,8 @@ export function reconcileColumns<T>(
 
   // Keep the user's order, drop ids for columns that no longer exist.
   const active = stored.active.filter((id) => known.has(id));
-  const added = manageable.map((c) => c.id).filter((id) => !stored.active.includes(id));
+  const declaredOrder = manageable.map((c) => c.id);
+  const added = declaredOrder.filter((id) => !stored.active.includes(id));
 
   const visible = stored.visible.filter((id) => known.has(id));
   const addedVisible = added.filter((id) => {
@@ -233,9 +234,55 @@ export function reconcileColumns<T>(
   });
 
   return {
-    active: [...active, ...added],
-    visible: [...visible, ...addedVisible],
+    active: spliceInDeclaredPlace(active, added, declaredOrder),
+    visible: spliceInDeclaredPlace(visible, addedVisible, declaredOrder),
   };
+}
+
+/**
+ * Put columns the user has never seen where the CODE declares them, rather
+ * than at the end of their saved layout.
+ *
+ * 2026-12-22. A "Shift" column was added to the attendance table between
+ * "Name" and "Punch in time". Everybody who had ever opened Manage Columns had
+ * a saved layout, and new ids were appended to the END — so it landed far off
+ * to the right past eight other columns. The founder hard refreshed, looked at
+ * the table, and still could not see it. A new column that nobody can find is
+ * the same as no column at all.
+ *
+ * The user's own ORDER of the columns they have arranged is theirs and is left
+ * exactly as it is. A column they have never seen has no saved position to
+ * respect, so it is placed just after its nearest declared predecessor that is
+ * already on screen — or at the front when it is declared before all of them.
+ *
+ * @param current  the user's saved order, already filtered to real columns
+ * @param incoming the ids to insert, in declared order
+ * @param declared every column id in the order the code declares them
+ */
+function spliceInDeclaredPlace(
+  current: string[],
+  incoming: string[],
+  declared: string[],
+): string[] {
+  if (incoming.length === 0) return current;
+  const out = [...current];
+
+  for (const id of incoming) {
+    const declaredAt = declared.indexOf(id);
+    // Walk backwards through the declared columns looking for the nearest one
+    // that is already placed. That is the column this one belongs after.
+    let at = 0;
+    for (let i = declaredAt - 1; i >= 0; i--) {
+      const anchor = out.indexOf(declared[i]);
+      if (anchor !== -1) {
+        at = anchor + 1;
+        break;
+      }
+    }
+    out.splice(at, 0, id);
+  }
+
+  return out;
 }
 
 // ---------------------------------------------------------------------------
