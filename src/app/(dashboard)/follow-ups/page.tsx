@@ -21,8 +21,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { logModuleActivity } from "@/lib/activities";
 import type { Task } from "@/types";
 import { cn } from "@/lib/utils";
-import { isBefore, startOfToday } from "date-fns";
-import { DEFAULT_PERIOD, matchesPeriod, type TaskPeriod } from "@/lib/tasks/period-filter";
+import { DEFAULT_PERIOD, isOverdueDay, matchesPeriod, type TaskPeriod } from "@/lib/tasks/period-filter";
+import { accountTimezone } from "@/lib/dashboard/date-utils";
 import { assigneeLabel, myStatus, progressLabel } from "@/lib/tasks/assignees";
 import { customerName } from "@/lib/names/party-name";
 import { Link } from "@/components/ui/link";
@@ -40,6 +40,9 @@ type FollowUpTask = Task & {
 export default function FollowUpsPage() {
   const confirm = useConfirm();
   const { accountId, profile, profileLoading, account } = useAuth();
+  // Which day counts as "today" is the ACCOUNT's, not the laptop's. A rep
+  // opening this at 01:00 from a machine set to UTC was shown the wrong day.
+  const timezone = accountTimezone(account?.settings);
   const supabase = createClient();
   const [profiles, setProfiles] = useState<{ id: string; full_name: string }[]>([]);
   const [taskTypes, setTaskTypes] = useState<string[]>(["Task", "Call", "Visit", "Meeting", "Follow up", "Note"]);
@@ -151,7 +154,7 @@ export default function FollowUpsPage() {
       let filteredData = data as FollowUpTask[];
       
       filteredData = filteredData.filter((task) =>
-        matchesPeriod(task.due_date, period, customStart, customEnd),
+        matchesPeriod(task.due_date, period, customStart, customEnd, timezone),
       );
 
       // Priority filter (default All).
@@ -267,7 +270,7 @@ export default function FollowUpsPage() {
     // rolled-up state when you are only looking at someone else's work.
     const isCompleted = (mine ?? task.status) === "Completed";
     const progress = progressLabel(rows);
-    const isOverdue = task.due_date && isBefore(new Date(task.due_date), startOfToday()) && !isCompleted;
+    const isOverdue = isOverdueDay(task.due_date, timezone) && !isCompleted;
     const isNote = task.activity_type?.toLowerCase() === "note";
     
     return (

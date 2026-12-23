@@ -150,3 +150,37 @@ export function startOfPreviousAccountMonth(timezone: string, at: Date = new Dat
   const { y, m } = zonedParts(timezone, at)
   return m === 1 ? zonedMidnight(timezone, y - 1, 12, 1) : zonedMidnight(timezone, y, m - 1, 1)
 }
+
+/**
+ * The account's calendar date at `at`, as yyyy-mm-dd.
+ *
+ * This is the key to compare a DATE column against. A Postgres `date` has no
+ * instant in it — `2026-12-24` is a day, not a moment — so turning it into a
+ * Date (which parses it as UTC midnight) and asking the BROWSER whether that
+ * moment is "today" reads a day early for every viewer west of UTC. Comparing
+ * day keys never does.
+ */
+export function accountDayKey(timezone: string, at: Date = new Date()): string {
+  const { y, m, d } = zonedParts(timezone, at)
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+/**
+ * `days` calendar days after a yyyy-mm-dd key (negative goes back). Pure
+ * calendar arithmetic on UTC noon, so no zone and no DST can move the result
+ * onto the wrong date.
+ */
+export function shiftDayKey(key: string, days: number): string {
+  const [y, m, d] = key.split('-').map(Number)
+  const at = new Date(Date.UTC(y, m - 1, d, 12))
+  at.setUTCDate(at.getUTCDate() + days)
+  return `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    at.getUTCDate(),
+  ).padStart(2, '0')}`
+}
+
+/** Day of week for a yyyy-mm-dd key, 0 = Sunday, as date-fns counts it. */
+export function dayKeyWeekday(key: string): number {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay()
+}
