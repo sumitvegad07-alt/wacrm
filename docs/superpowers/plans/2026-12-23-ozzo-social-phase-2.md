@@ -84,9 +84,9 @@ the earliest.
 | File | Responsibility |
 |---|---|
 | `src/lib/social-candidates.ts` | Create: pure. Given the bank and the history, choose today's three candidates. No I/O. |
-| `src/lib/social-candidates.test.ts` | Create: its tests. |
+| `tests/social/candidates.test.ts` | Create: its tests. |
 | `scripts/social/daily.ts` | Create: the job body. Reads history from Supabase, calls the picker, renders, uploads, inserts. |
-| `scripts/social/daily.test.ts` | Create: tests the pure seams — the IST date, the storage path, the row it builds. |
+| `tests/social/daily.test.ts` | Create: tests the pure seams — the IST date, the storage path, the row it builds. |
 | `.github/workflows/daily-social.yml` | Create: the 08:00 IST cron. |
 | `package.json` | Modify: add `social:daily`. |
 
@@ -643,7 +643,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `ozzo-site/src/lib/social-candidates.ts`
-- Create: `ozzo-site/src/lib/social-candidates.test.ts`
+- Create: `ozzo-site/tests/social/candidates.test.ts`
 
 **Interfaces:**
 - Consumes: `pickNext(bank, history)`, `nextForLine(bank, history, line)` and `PublishedRecord` from `./social-rotation`; `SocialTopic` from `./social-schema`.
@@ -651,7 +651,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Write the failing test**
 
-Create `ozzo-site/src/lib/social-candidates.test.ts`:
+Create `ozzo-site/tests/social/candidates.test.ts`:
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -752,7 +752,7 @@ describe("pickCandidates", () => {
 
 ```bash
 cd /c/Wacrm/ozzo-site
-npx vitest run src/lib/social-candidates.test.ts
+npx vitest run tests/social/candidates.test.ts
 ```
 
 Expected: FAIL — `Failed to resolve import "./social-candidates"`.
@@ -825,7 +825,7 @@ export function pickCandidates(
 - [ ] **Step 4: Run the tests and watch them pass**
 
 ```bash
-npx vitest run src/lib/social-candidates.test.ts
+npx vitest run tests/social/candidates.test.ts
 ```
 
 Expected: 6 passing.
@@ -849,7 +849,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `ozzo-site/scripts/social/daily.ts`
-- Create: `ozzo-site/scripts/social/daily.test.ts`
+- Create: `ozzo-site/tests/social/daily.test.ts`
 - Modify: `ozzo-site/package.json` (scripts)
 
 **Interfaces:**
@@ -858,7 +858,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Write the failing test**
 
-Create `ozzo-site/scripts/social/daily.test.ts`. Only the pure seams are tested — the Supabase calls and the browser are exercised by running the job for real in Task 5's step 4.
+Create `ozzo-site/tests/social/daily.test.ts`. Only the pure seams are tested — the Supabase calls and the browser are exercised by running the job for real in Task 5's step 4.
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -928,7 +928,7 @@ describe("buildRow", () => {
 - [ ] **Step 2: Run it and watch it fail**
 
 ```bash
-npx vitest run scripts/social/daily.test.ts
+npx vitest run tests/social/daily.test.ts
 ```
 
 Expected: FAIL — `Failed to resolve import "./daily"`.
@@ -1159,7 +1159,7 @@ Add to `ozzo-site/package.json` scripts, beside the existing `social:check` and 
 - [ ] **Step 4: Run the tests and watch them pass**
 
 ```bash
-npx vitest run scripts/social/daily.test.ts
+npx vitest run tests/social/daily.test.ts
 ```
 
 Expected: 8 passing.
