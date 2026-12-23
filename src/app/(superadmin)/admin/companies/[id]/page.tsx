@@ -19,7 +19,13 @@ import { revokeLoginsConfirmText } from "@/lib/admin/portal-login-text";
 import { CompanyContactCard } from "@/components/admin/company-contact-card";
 import { displayRoleName, hasFullAccess } from "@/lib/auth/display-role";
 import { occupiesSeat } from "@/lib/billing/seats";
-import { MODULE_KEYS, type ModuleKey } from "@/lib/admin/billing";
+import {
+  MODULE_KEYS,
+  SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_STATUS_LABEL,
+  locksTenantOut,
+  type ModuleKey,
+} from "@/lib/admin/billing";
 import {
   CUSTOM_FEATURES,
   type CustomFeature,
@@ -362,17 +368,36 @@ export default function CompanyDetailPage() {
 
           <div className="space-y-2">
             <Label>Status</Label>
+            {/* Rendered FROM the shared list, not from four literals.
+                Hand-written options are how this picker came to offer Expired
+                and Deactivated while the save path refused them — see the note
+                on SUBSCRIPTION_STATUSES. */}
             <Select value={status} onValueChange={(v) => setStatus(v || "")}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="trialing">Trialing</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="deactivated">Deactivated</SelectItem>
+                {SUBSCRIPTION_STATUSES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {SUBSCRIPTION_STATUS_LABEL[s]}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            {/* Said HERE, beside the control that causes it. The same sentence
+                used to sit under Subscription Expiry Date, two fields away
+                from the thing it describes. */}
+            {locksTenantOut(status) ? (
+              <p className="flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400">
+                <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                Saving this locks every user on this account out of the web app
+                and the mobile app straight away.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Active and Trialing both let the account work normally.
+              </p>
+            )}
           </div>
         </div>
 
@@ -419,8 +444,8 @@ export default function CompanyDetailPage() {
             onChange={(e) => setExpiresAt(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            Leave blank for no expiry. Setting status to &quot;Expired&quot; or
-            &quot;Deactivated&quot; locks out all users immediately.
+            Leave blank for no expiry. Once this date passes the account is
+            locked out, and the nightly job marks it Expired on its own.
           </p>
         </div>
 

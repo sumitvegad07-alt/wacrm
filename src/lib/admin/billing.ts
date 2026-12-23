@@ -30,14 +30,65 @@ export type { ModuleKey, PlanId };
 export const PLANS = PLAN_IDS;
 export type Plan = PlanId;
 
+/**
+ * The statuses an account may actually be in.
+ *
+ * ── THE BUG THIS LIST EXISTS FOR (founder, 2026-12-23) ──
+ *
+ * It used to read `trialing, active, past_due, suspended, cancelled` — the
+ * Stripe vocabulary, which this product has never used. The DATABASE has said
+ * something different since `038_superadmin_and_billing.sql`:
+ *
+ *   check (subscription_status in ('active', 'expired', 'deactivated', 'trialing'))
+ *
+ * So the list was wrong at BOTH ends. It refused `expired` and `deactivated`,
+ * which are the two statuses the whole app acts on — `dashboard-shell.tsx` and
+ * `header.tsx` lock every user out on either one, and the superadmin dashboard
+ * counts `deactivated` tenants. And it accepted `past_due`, `suspended` and
+ * `cancelled`, which nothing anywhere reads and which Postgres would have
+ * refused at the CHECK constraint if one had ever got that far.
+ *
+ * The founder hit the first half: the Status dropdown offers the four real
+ * ones, so saving Expired or Deactivated failed with "Unknown status. Expected
+ * one of: trialing, active, past_due, suspended, cancelled" — a message naming
+ * three statuses that do not exist.
+ *
+ * ── Keep this in the DB's order and the DB's words ──
+ *
+ * `subscription-status-vocabulary.test.ts` parses the CHECK constraint out of
+ * the migration and fails if this array and that constraint disagree. The
+ * constraint is the authority: a value absent from it cannot be stored,
+ * whatever TypeScript believes.
+ */
 export const SUBSCRIPTION_STATUSES = [
-  "trialing",
   "active",
-  "past_due",
-  "suspended",
-  "cancelled",
+  "expired",
+  "deactivated",
+  "trialing",
 ] as const;
 export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
+/** What each status means for the tenant, in the words the founder reads. */
+export const SUBSCRIPTION_STATUS_LABEL: Record<SubscriptionStatus, string> = {
+  active: "Active",
+  expired: "Expired",
+  deactivated: "Deactivated",
+  trialing: "Trialing",
+};
+
+/**
+ * Statuses that shut a tenant out: nobody on the account can use the app,
+ * web or mobile, until it changes.
+ *
+ * Exported so the superadmin screen can WARN before saving one, rather than
+ * the founder discovering the effect from a customer's phone call. It matches
+ * the check in `dashboard-shell.tsx`, which is the one that does the locking.
+ */
+export const LOCKOUT_STATUSES: readonly SubscriptionStatus[] = ["expired", "deactivated"];
+
+export function locksTenantOut(status: string | null | undefined): boolean {
+  return (LOCKOUT_STATUSES as readonly string[]).includes(status ?? "");
+}
 
 /** Billing counts a minimum of 3 seats regardless of actual user count. */
 export const MIN_BILLABLE_SEATS = 3;

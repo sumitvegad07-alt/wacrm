@@ -1,9 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+// ============================================================
+// Registered Companies.
+//
+// Rebuilt on the shared DataTable (2026-12-23) at the founder's request: he
+// wanted the subscription period on this screen, and searchable filters for
+// company name, period, admin name, contact number and plan.
+//
+// It was a hand-written <table> with no filters at all, so every lookup was a
+// Ctrl-F on a page that grows by one row per customer. Moving it onto
+// DataTable brings the filter row, Manage Columns, saved views, page size and
+// export that every other table in the app already has — and, because
+// `matchesColumnFilters` is driven by the column definitions, a filter here
+// cannot be offered without working. See lib/table/match-filters.ts.
+//
+// The rows still come from /api/admin/companies, unchanged: it was already
+// returning created_at and subscription_expires_at, and this screen simply
+// never showed them.
+// ============================================================
+
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@/components/ui/link";
 import { Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+
+import { DataTable } from "@/components/ui/data-table/data-table";
+import { useTableView } from "@/hooks/use-table-view";
+import type { ColumnDef } from "@/components/ui/data-table/data-table-types";
+import { matchesColumnFilters } from "@/lib/table/match-filters";
+import { PLAN_IDS, PLAN_LABEL } from "@/lib/plans/catalog";
+import { SUBSCRIPTION_STATUSES, SUBSCRIPTION_STATUS_LABEL } from "@/lib/admin/billing";
+import { describePeriod, formatDay } from "@/lib/admin/subscription-period";
 
 interface CompanyRow {
   id: string;
@@ -12,6 +38,10 @@ interface CompanyRow {
   industry: string | null;
   subscription_status: string | null;
   subscription_plan: string | null;
+  /** When they signed up. The start of the relationship. */
+  created_at: string | null;
+  /** When the current period ends. What the lockout and the job both read. */
+  subscription_expires_at: string | null;
   owner_name: string | null;
   owner_email: string | null;
   /** Sign-up phone of the main admin. Was in the database but on no screen. */
@@ -23,9 +53,29 @@ interface CompanyRow {
   seat_count: number;
 }
 
+const TONE_CLASS: Record<string, string> = {
+  ok: "text-muted-foreground",
+  soon: "text-amber-600 dark:text-amber-400",
+  over: "text-red-600 dark:text-red-400",
+  none: "text-muted-foreground",
+};
+
 export default function CompaniesListPage() {
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [loading, setLoading] = useState(true);
+  /**
+   * The instant every row's "days left" is measured from, stamped when the
+   * rows arrive.
+   *
+   * Held in state rather than read during render so that one table is never
+   * judged against two different clocks: a `new Date()` inside the cell would
+   * be re-read on every re-render, and two rows with the same expiry could
+   * then straddle midnight and disagree.
+   */
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  const tableView = useTableView("wacrm_admin_companies_table_columns");
+  const { filterState } = tableView;
 
   useEffect(() => {
     async function loadCompanies() {
@@ -35,114 +85,229 @@ export default function CompaniesListPage() {
       // not as their own rows.
       const res = await fetch("/api/admin/companies");
       const payload = await res.json().catch(() => ({}));
-      if (res.ok) setCompanies(payload.companies || []);
+      if (res.ok) {
+        setCompanies(payload.companies || []);
+        setNow(new Date());
+      }
       setLoading(false);
     }
     loadCompanies();
   }, []);
 
-  if (loading) {
-    return <p className="text-muted-foreground">Loading companies...</p>;
-  }
+  /**
+   * Plans the filter offers: the sellable catalogue, plus any legacy value a
+   * real account still carries ("Free", "Enterprise"). Without the second part
+   * the dropdown could not find the accounts that most need looking at.
+   */
+  const planOptions = useMemo(() => {
+    const known = new Set<string>(PLAN_IDS as readonly string[]);
+    const legacy = [...new Set(companies.map((c) => c.subscription_plan).filter(Boolean))]
+      .filter((p) => !known.has(p as string))
+      .sort() as string[];
 
+    return [
+      ...PLAN_IDS.map((p) => ({ value: p, label: PLAN_LABEL[p] })),
+      ...legacy.map((p) => ({ value: p, label: `${p} (legacy)` })),
+    ];
+  }, [companies]);
+
+  const industryOptions = useMemo(
+    () =>
+      [...new Set(companies.map((c) => c.industry).filter(Boolean) as string[])]
+        .sort()
+        .map((i) => ({ value: i, label: i })),
+    [companies],
+  );
+
+  const columns: ColumnDef<CompanyRow>[] = useMemo(
+    () => [
+      {
+        id: "customer_id",
+        label: "Customer ID",
+        type: "text",
+        render: (c) => (
+          <span className="font-mono text-xs font-semibold text-primary">
+            {c.customer_id || "-"}
+          </span>
+        ),
+      },
+      {
+        id: "name",
+        label: "Company Name",
+        type: "text",
+        render: (c) => (
+          <Link
+            href={`/admin/companies/${c.id}`}
+            className="font-medium text-foreground hover:text-primary hover:underline"
+            title="Open company details"
+          >
+            {c.name}
+          </Link>
+        ),
+      },
+      {
+        // The person who signed the company up. They are an Admin like any
+        // other — "Owner" is not a role in this product.
+        id: "owner_name",
+        label: "Main Admin",
+        type: "text",
+        render: (c) => (
+          <div className="leading-tight">
+            <span className="text-foreground">{c.owner_name || "Unknown"}</span>
+            <br />
+            {c.owner_email ? (
+              <a
+                href={`mailto:${c.owner_email}`}
+                className="text-xs text-muted-foreground hover:text-primary hover:underline"
+              >
+                {c.owner_email}
+              </a>
+            ) : (
+              <span className="text-xs text-muted-foreground">No email</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        // Its own column, not part of Main Admin, because the founder asked to
+        // filter on the number itself — he looks a caller up by the number
+        // showing on his phone.
+        id: "owner_phone",
+        label: "Contact Number",
+        type: "text",
+        render: (c) =>
+          c.owner_phone ? (
+            <a
+              href={`tel:${c.owner_phone}`}
+              className="text-xs font-medium text-foreground hover:text-primary hover:underline"
+            >
+              {c.owner_phone}
+            </a>
+          ) : (
+            <span className="text-xs italic text-muted-foreground">No phone</span>
+          ),
+      },
+      {
+        id: "subscription_plan",
+        label: "Plan",
+        type: "select",
+        options: planOptions,
+        render: (c) => <span className="text-foreground">{c.subscription_plan || "-"}</span>,
+      },
+      {
+        id: "subscription_status",
+        label: "Status",
+        type: "select",
+        options: SUBSCRIPTION_STATUSES.map((s) => ({
+          value: s,
+          label: SUBSCRIPTION_STATUS_LABEL[s],
+        })),
+        render: (c) => (
+          <span
+            className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ${
+              c.subscription_status === "active"
+                ? "bg-emerald-600"
+                : c.subscription_status === "trialing"
+                  ? "bg-cyan-600"
+                  : c.subscription_status === "expired"
+                    ? "bg-amber-600"
+                    : "bg-red-600"
+            }`}
+          >
+            {c.subscription_status || "unknown"}
+          </span>
+        ),
+      },
+      {
+        // The founder's "subscription period". Filtered on the EXPIRY, which
+        // is the end of the period and the only date that decides anything —
+        // the signup date is shown beside it for context, not filtered on
+        // here (it has its own column below).
+        id: "subscription_expires_at",
+        label: "Subscription Period",
+        type: "date",
+        filterValue: (c) => c.subscription_expires_at,
+        render: (c) => {
+          const period = describePeriod(c.subscription_expires_at, now);
+          return (
+            <div className="leading-tight">
+              <span className="text-foreground">
+                {formatDay(c.created_at)} → {period.endLabel ?? "no end"}
+              </span>
+              <br />
+              <span className={`text-xs ${TONE_CLASS[period.tone]}`}>{period.note}</span>
+            </div>
+          );
+        },
+      },
+      {
+        id: "created_at",
+        label: "Signed Up",
+        type: "date",
+        visibleByDefault: false,
+        render: (c) => <span className="text-muted-foreground">{formatDay(c.created_at)}</span>,
+      },
+      {
+        id: "industry",
+        label: "Industry",
+        type: "select",
+        options: industryOptions,
+        visibleByDefault: false,
+        render: (c) => <span className="text-muted-foreground">{c.industry || "-"}</span>,
+      },
+      {
+        // A range, not a contains: searching "10" against a seat count would
+        // otherwise match 100 and 110 as well.
+        id: "billable_user_count",
+        label: "Users / Seats",
+        type: "range",
+        filterValue: (c) => c.billable_user_count ?? c.user_count,
+        render: (c) => (
+          <>
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Users className="h-3.5 w-3.5" />
+              {c.billable_user_count ?? c.user_count} / {c.seat_count}
+            </span>
+            {c.user_count > (c.billable_user_count ?? c.user_count) && (
+              <span className="block text-xs text-muted-foreground">
+                +{c.user_count - c.billable_user_count} inactive
+              </span>
+            )}
+          </>
+        ),
+      },
+    ],
+    [planOptions, industryOptions, now],
+  );
+
+  const filtered = useMemo(
+    () => companies.filter((c) => matchesColumnFilters(c, filterState, columns)),
+    [companies, filterState, columns],
+  );
+
+  // The superadmin area has its own shell (admin-shell.tsx) rather than the
+  // dashboard's PageLayout and topbar, so the heading stays on the page and
+  // the table is not in `fill` mode — there is no flex parent to fill.
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold">Registered Companies</h1>
         <span className="text-sm text-muted-foreground">
-          {companies.length} accounts
+          {filtered.length === companies.length
+            ? `${companies.length} accounts`
+            : `${filtered.length} of ${companies.length} accounts`}
         </span>
       </div>
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-muted border-b border-border">
-            <tr>
-              <th className="px-4 py-3 font-medium text-foreground">Customer ID</th>
-              <th className="px-4 py-3 font-medium text-foreground">Company Name</th>
-              {/* The person who signed the company up. They are an Admin
-                  like any other — "Owner" is not a role in this product. */}
-              <th className="px-4 py-3 font-medium text-foreground">Main Admin</th>
-              <th className="px-4 py-3 font-medium text-foreground">Industry</th>
-              <th className="px-4 py-3 font-medium text-foreground">Plan</th>
-              <th className="px-4 py-3 font-medium text-foreground">Users / Seats</th>
-              <th className="px-4 py-3 font-medium text-foreground">Status</th>
-              <th className="px-4 py-3 font-medium text-foreground">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {companies.map((c) => (
-              <tr key={c.id} className="hover:bg-muted/50">
-                <td className="px-4 py-3 font-mono text-xs font-semibold text-primary">{c.customer_id || "-"}</td>
-                {/* The name is the link. "Manage" has always opened the same
-                    screen, but nobody clicks a button in the last column to
-                    look somebody up — the founder reported he could not see a
-                    new sign-up's phone number or e-mail at all, and the detail
-                    screen that holds them was one unlabelled button away. */}
-                <td className="px-4 py-3">
-                  <Link
-                    href={`/admin/companies/${c.id}`}
-                    className="text-foreground font-medium hover:text-primary hover:underline"
-                    title="Open company details"
-                  >
-                    {c.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 text-muted-foreground">
-                  {c.owner_name || "Unknown"} <br />
-                  {/* E-mail and phone, both from the sign-up form, so the list
-                      itself answers "how do I contact this new sign-up". */}
-                  {c.owner_email ? (
-                    <a href={`mailto:${c.owner_email}`} className="text-xs hover:text-primary hover:underline">
-                      {c.owner_email}
-                    </a>
-                  ) : (
-                    <span className="text-xs">No email</span>
-                  )}
-                  <br />
-                  {c.owner_phone ? (
-                    <a href={`tel:${c.owner_phone}`} className="text-xs font-medium text-foreground hover:text-primary hover:underline">
-                      {c.owner_phone}
-                    </a>
-                  ) : (
-                    <span className="text-xs italic">No phone</span>
-                  )}
-                </td>
-                <td className="px-4 py-3 text-muted-foreground">{c.industry || "-"}</td>
-                <td className="px-4 py-3 text-foreground">{c.subscription_plan}</td>
-                <td className="px-4 py-3">
-                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                    <Users className="h-3.5 w-3.5" />
-                    {c.billable_user_count ?? c.user_count} / {c.seat_count}
-                  </span>
-                  {c.user_count > (c.billable_user_count ?? c.user_count) && (
-                    <span className="block text-xs text-muted-foreground">
-                      +{c.user_count - c.billable_user_count} inactive
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold text-white shadow-sm ${c.subscription_status === 'active' ? 'bg-emerald-600' : 'bg-red-600'}`}>
-                    {c.subscription_status}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <Link href={`/admin/companies/${c.id}`}>
-                    <Button variant="outline" size="sm">View / Manage</Button>
-                  </Link>
-                </td>
-              </tr>
-            ))}
-            {companies.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                  No companies found.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        columns={columns}
+        data={filtered}
+        tableView={tableView}
+        isLoading={loading}
+        rowKey={(c) => c.id}
+        rowHref={(c) => `/admin/companies/${c.id}`}
+        emptyMessage="No companies found."
+      />
     </div>
   );
 }
