@@ -62,10 +62,75 @@
 -- after it. Re-declaring would silently delete all five.
 -- ============================================================
 
+-- ── 0. Line endings ─────────────────────────────────────────────────────────
+-- This migration was REFUSED by its own guard the first time it was run on
+-- production, and the reason is worth keeping.
+--
+-- Every splice migration matches an exact anchor in the live function body.
+-- The founder runs them by pasting into the Supabase SQL editor, from files in
+-- a Windows checkout — so the spliced-in text arrives with CRLF while the
+-- function around it, created long ago, has LF. Measured on production: 272
+-- line feeds, 16 carriage returns. All 16 sat on the three blocks pasted in
+-- that way (product_summary, order_outstanding, target), none inside a string
+-- literal. An anchor written with \n therefore matched nothing, the guard
+-- correctly refused rather than patching blindly, and the Target report stayed
+-- broken.
+--
+-- WHY THIS WAS THE FIRST ONE TO TRIP, and what it means for the sixth.
+-- Four migrations before this one splice themselves into execute_report
+-- (20260818160000 task, 20260818180000 dsr, 20261019120000 summary,
+-- 20261222120000 target) and all four applied cleanly. Each of them anchors on
+-- text from the ORIGINAL function, which is LF throughout. This is the first
+-- to anchor on text that an EARLIER PASTE inserted — and that text is the
+-- CRLF. So the rule for the next one: anchoring on the original body is safe,
+-- anchoring on anything a previous migration added is not, unless the body has
+-- been normalised first.
+--
+-- Matching both shapes would fix today and leave the trap for the next splice.
+-- So the body is normalised to LF first, once, which also repairs the two
+-- modules already carrying it. The assertion below is what makes that safe: it
+-- refuses unless every carriage return is part of a CRLF pair, so a lone \r
+-- inside a string literal — the only way this could change behaviour — stops
+-- the migration instead of being silently eaten.
+do $do$
+declare
+  v_def text;
+  v_cr  int;
+  v_pair int;
+begin
+  select pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'execute_report'
+   order by p.pronargs desc
+   limit 1;
+
+  if v_def is null then
+    raise exception 'execute_report not found';
+  end if;
+
+  v_cr := length(v_def) - length(replace(v_def, E'\r', ''));
+  if v_cr = 0 then
+    raise notice 'execute_report line endings are already clean';
+    return;
+  end if;
+
+  v_pair := (length(v_def) - length(replace(v_def, E'\r\n', ''))) / 2;
+  if v_cr <> v_pair then
+    raise exception
+      'execute_report holds % carriage returns but only % CRLF pairs — a bare CR may be inside a string literal; not touching it',
+      v_cr, v_pair;
+  end if;
+
+  execute replace(v_def, E'\r\n', E'\n');
+  raise notice 'execute_report line endings normalised: % CRLF pairs', v_pair;
+end
+$do$;
+
 do $do$
 declare
   v_def  text;
-  -- What 20261222120000 left behind, exactly as it wrote it.
+  -- What 20261222120000 left behind, exactly as it wrote it. Safe to write
+  -- with \n only because section 0 above has just normalised the body.
   v_have text := E'  ELSIF p_module = ''target'' THEN\n    v_base_table := ''targets'';';
   v_want text := E'  ELSIF p_module = ''target'' THEN\n    v_base_table := ''targets'';\n    v_registry_modules := ARRAY[''target''];';
   v_anchor text := E'  ELSE\n    RAISE EXCEPTION ''Unsupported module: %'', p_module;\n  END IF;';
@@ -133,6 +198,23 @@ begin
 
   if position('v_registry_modules := ARRAY[''target'']' in v_def) = 0 then
     raise exception 'target module still does not set v_registry_modules — the patch did not apply';
+  end if;
+
+  -- The defect class, not just today's defect: a mixed-ending body is what
+  -- made the first run of this migration refuse.
+  if position(E'\r' in v_def) > 0 then
+    raise exception 'execute_report still holds carriage returns — the next splice migration will refuse too';
+  end if;
+
+  -- The invariant itself, not just today's module: a branch that knows its
+  -- table but not its columns is the whole bug, and counting catches the sixth
+  -- module to be spliced in as well as the fifth.
+  if (length(v_def) - length(replace(v_def, 'v_base_table := ', '')))
+       / length('v_base_table := ')
+     <> (length(v_def) - length(replace(v_def, 'v_registry_modules := ', '')))
+       / length('v_registry_modules := ') then
+    raise exception
+      'a module in execute_report sets its base table but not its registry list — the report for it will come back empty';
   end if;
 
   -- The other five spliced-in modules must still be there. This is the check

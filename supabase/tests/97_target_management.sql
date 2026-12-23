@@ -268,3 +268,85 @@ SELECT qa('S24 the target report never shows another tenant''s targets',
 
 DELETE FROM target_achievements WHERE account_id IN (:ACCT, :ACCTB);
 DELETE FROM targets WHERE account_id IN (:ACCT, :ACCTB);
+
+-- ── S25: the repair path, on the state production was actually in ──────────
+-- S20-S24 above all run against a database built from CORRECTED migrations,
+-- where 20261222120000 already writes both lines. So they never exercise the
+-- repair in 20261223120000 at all -- and that repair was REFUSED by its own
+-- guard the first time it met production.
+--
+-- The reason was line endings. Splice migrations are pasted into the Supabase
+-- SQL editor from a Windows checkout, so the text they add arrives with CRLF
+-- while the function around it has LF. Production held 272 line feeds and 16
+-- carriage returns, all on pasted blocks. An anchor written with \n matched
+-- nothing.
+--
+-- This rebuilds that exact state -- the half-patch, with CRLF -- and asserts
+-- the repair copes. It fails on an anchor that is not ending-agnostic, which
+-- is what the first version was.
+do $do$
+declare
+  v_def  text;
+  v_half text := E'  ELSIF p_module = ''target'' THEN\n    v_base_table := ''targets'';\n    v_registry_modules := ARRAY[''target''];';
+  v_crlf text := E'  ELSIF p_module = ''target'' THEN\r\n    v_base_table := ''targets'';';
+begin
+  select pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname='public' and p.proname='execute_report'
+   order by p.pronargs desc limit 1;
+
+  if position(v_half in v_def) = 0 then
+    raise exception 'S25 setup: the target branch is not in the expected shape';
+  end if;
+
+  -- Put the database back into production's broken state.
+  execute replace(v_def, v_half, v_crlf);
+end
+$do$;
+
+SELECT qa('S25a setup really did break it — the registry line is gone',
+  (SELECT position('v_registry_modules := ARRAY[''target'']' in pg_get_functiondef(p.oid)) = 0
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname='public' AND p.proname='execute_report'
+    ORDER BY p.pronargs DESC LIMIT 1));
+
+SELECT qa('S25b setup really did introduce the CRLF that refused the patch',
+  (SELECT position(E'\r' in pg_get_functiondef(p.oid)) > 0
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname='public' AND p.proname='execute_report'
+    ORDER BY p.pronargs DESC LIMIT 1));
+
+-- And the failure as the user met it: the report answers record_count again.
+SELECT qa('S25c broken again, exactly as production was',
+  (SELECT execute_report(:ACCT, 'target', ARRAY['employee'], ARRAY['target_value'])->0 ? 'record_count'));
+
+-- Run the REAL migration file, not a copy of its logic: a copy would pass
+-- while the shipped file still refused.
+-- \ir, not \i: \i resolves against psql's working directory, so the suite
+-- would pass or fail depending on where it was launched from.
+\ir ../migrations/20261223120000_target_report_registry_modules.sql
+
+SELECT qa('S25d the repair finished the patch despite the CRLF',
+  (SELECT position('v_registry_modules := ARRAY[''target'']' in pg_get_functiondef(p.oid)) > 0
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname='public' AND p.proname='execute_report'
+    ORDER BY p.pronargs DESC LIMIT 1));
+
+SELECT qa('S25e and left no carriage returns for the next splice to trip on',
+  (SELECT position(E'\r' in pg_get_functiondef(p.oid)) = 0
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname='public' AND p.proname='execute_report'
+    ORDER BY p.pronargs DESC LIMIT 1));
+
+INSERT INTO targets(account_id, report_module, measure_key, label, employee_id,
+                    period_type, period_start, period_end, target_value)
+VALUES (:ACCT, 'order', 'order_count', 'After repair', :REP, 'month',
+        DATE '2026-05-01', DATE '2026-05-31', 9);
+
+SELECT qa('S25f and the report works again, end to end',
+  (SELECT r->0 ? 'employee' AND r->0 ? 'target_value' AND NOT (r->0 ? 'record_count')
+     FROM (SELECT execute_report(:ACCT, 'target',
+                                 ARRAY['employee'], ARRAY['target_value']) AS r) q));
+
+DELETE FROM target_achievements WHERE account_id IN (:ACCT, :ACCTB);
+DELETE FROM targets WHERE account_id IN (:ACCT, :ACCTB);
