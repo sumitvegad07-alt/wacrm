@@ -604,3 +604,65 @@ describe("offer and payment details", () => {
     expect(out).not.toContain("How to pay");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Page 2 shrinks itself to fit (fit-sheet.tsx), and it can only shrink what is
+// inside the wrapper it measures. A block added straight to `.page.p2` would
+// sit OUTSIDE that wrapper, take height the wrapper never sees, and bring back
+// exactly the bug this replaced: terms printed under the footer and then
+// clipped off the paper, with nothing to show anything was wrong.
+//
+// Same test as the partner portal's, because the two apps keep their own
+// copies of this template and a silent divergence is what caused the bug.
+//
+// The footer is the one thing that must stay outside — it is positioned
+// absolutely against the sheet, not the wrapper, so zooming it would move it
+// off the bottom margin.
+// ---------------------------------------------------------------------------
+describe("page 2 is wrapped for shrink-to-fit", () => {
+  function page2(html: string): string {
+    const start = html.indexOf('class="page p2"');
+    expect(start).toBeGreaterThan(-1);
+    return html.slice(start);
+  }
+
+  test("every plan's page 2 opens with the fit wrapper", () => {
+    for (const plan of Object.keys(PLAN_LINES) as PlanId[]) {
+      const template = getTemplate(plan);
+      if (!template) continue;
+
+      const html = renderToStaticMarkup(
+        <ProposalPages
+          data={template.defaults("2026-12-23")}
+          plan={template.plan}
+          content={template.content}
+          groups={includedGroupsForPlan(template.plan)}
+        />,
+      );
+      const sheet = page2(html);
+
+      // The wrapper is the first thing on the sheet: nothing may precede it.
+      expect(sheet).toMatch(/class="page p2"><div class="p2fit"/);
+      expect((sheet.match(/class="p2fit"/g) ?? []).length).toBe(1);
+    }
+  });
+
+  test("the footer stays outside the wrapper, where the zoom cannot reach it", () => {
+    const html = renderToStaticMarkup(
+      <ProposalPages
+        data={SHAAHI}
+        plan="SFA"
+        content={SFA_CONTENT}
+        groups={includedGroupsForPlan("SFA")}
+      />,
+    );
+    const sheet = page2(html);
+
+    // </div> closing .p2fit, then the footer, then the sheet closes.
+    expect(sheet).toMatch(/<\/div><div class="pfoot">[\s\S]*?<\/div><\/section>/);
+    const footAt = sheet.indexOf('class="pfoot"');
+    const fitClosesBefore = sheet.lastIndexOf("</div>", footAt);
+    expect(fitClosesBefore).toBeGreaterThan(-1);
+    expect(footAt).toBeGreaterThan(fitClosesBefore);
+  });
+});

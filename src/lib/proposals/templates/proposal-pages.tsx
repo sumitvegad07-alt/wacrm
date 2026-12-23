@@ -20,6 +20,7 @@ import { computeTotals } from "../totals";
 import { compareProposalTerms, listDiscount } from "../term-compare";
 import { TERM_LABEL, asTerm, renewalDate, termRatePerMonth } from "@/lib/plans/pricing";
 import { formatLongDate, inr } from "../format";
+import { FitSheet } from "./fit-sheet";
 import { RichText } from "./rich-text";
 import "./proposal.css";
 
@@ -330,7 +331,12 @@ export function ProposalPages({
       </section>
 
       {/* ══════════ PAGE 2 · INVESTMENT ══════════ */}
-      <section className="page">
+      <section className="page p2">
+        {/* Everything on page 2 sits inside FitSheet, which measures itself in
+            the browser about to print it and shrinks the sheet by as little as
+            it takes. Page 2's height depends on typed content and the sheet
+            clips in silence; see fit-sheet.tsx. */}
+        <FitSheet>
         <Minihead tag="Investment" />
         <div className="section-head tight">
           <div className="eyebrow">
@@ -581,6 +587,7 @@ export function ProposalPages({
             </div>
           ))}
         </div>
+        </FitSheet>
 
         <Pfoot client={full} label={content.footerLabel} n="02" />
       </section>

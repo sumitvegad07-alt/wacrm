@@ -44,6 +44,28 @@
   }
   .page:last-child{page-break-after:auto;}
 
+  /* Page 2 shrinks itself to fit rather than clipping its last terms under
+     the footer (fit-sheet.tsx). The wrapper is a plain block exactly as tall
+     as the sheet's content box — `height:100%` resolves against .page's fixed
+     297mm less its padding — so it changes nothing about how the page lays
+     out, and gives FitSheet a box to measure the blocks against. The zoom
+     goes here and never on .page itself: zooming the sheet would shrink the
+     A4 box and the paper with it.
+
+     The footer stays OUTSIDE this wrapper. It is positioned against the
+     sheet, so a zoom applied to it would lift it off the bottom margin. */
+  .page.p2 > .p2fit{height:100%;}
+
+  /* Fixed, not absolute: chrome over the desk, never a block on the sheet.
+     Absolute inside .page would be clipped by overflow:hidden, and static
+     would add height to the very box FitSheet is measuring. */
+  .p2fit-note{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:40;
+    max-width:min(560px,92vw);background:#fffbeb;border:1px solid #fcd34d;
+    color:#92400e;font-size:12px;line-height:1.45;padding:8px 12px;border-radius:10px;
+    box-shadow:0 6px 20px rgba(0,0,0,.18);
+  }
+
   .logo{background:var(--logo) center/contain no-repeat;border-radius:10px;flex:none;}
 
   .eyebrow{font-size:10.5px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:var(--primary);}
