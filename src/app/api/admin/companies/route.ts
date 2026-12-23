@@ -3,6 +3,7 @@ import { toErrorResponse } from "@/lib/auth/account";
 import { requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
 import { tallySeats } from "@/lib/billing/seats";
 import { pickMainAdmin } from "@/lib/admin/company-contact";
+import { isUndefinedColumn } from "@/lib/auth/account-select";
 
 /**
  * Cross-tenant company list for the superadmin panel.
@@ -39,6 +40,23 @@ export async function GET(req: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
+    // Grace allowances, in a SEPARATE query on purpose. Putting `grace_days`
+    // in the select above would make this route — the whole company list —
+    // fail on any database where migration 20261223120000 has not been pasted
+    // yet, and the founder pastes it after the deploy. A missing column here
+    // just means every account is on the standard policy, which is true.
+    const { data: graceRows, error: graceErr } = await admin
+      .from("accounts")
+      .select("id, grace_days");
+    const graceById = new Map<string, number | null>(
+      isUndefinedColumn(graceErr)
+        ? []
+        : ((graceRows ?? []) as { id: string; grace_days: number | null }[]).map((g) => [
+            g.id,
+            g.grace_days,
+          ]),
+    );
+
     const companies = (data ?? []).map((c: any) => {
       const members = Array.isArray(c.profiles) ? c.profiles : [];
       // `accounts.owner_user_id` is the authority on who signed the company up;
@@ -55,6 +73,10 @@ export async function GET(req: NextRequest) {
         subscription_plan: c.subscription_plan,
         created_at: c.created_at,
         subscription_expires_at: c.subscription_expires_at,
+        // The grace OVERRIDE, not the effective allowance: undefined/null means
+        // "the standard", and only lib/billing/access.ts gets to say what that
+        // is. Sending a resolved number would put the policy in two places.
+        grace_days: graceById.get(c.id) ?? null,
         addons: c.addons ?? [],
         deleted_at: c.deleted_at,
         owner_name: owner?.full_name ?? null,

@@ -136,6 +136,16 @@ export interface ValidatedChange {
   portal_seats_limit?: number;
   /** Per-client switches, validated against the catalogue in the route. */
   custom_features?: string[];
+  /**
+   * Grace period, also set by the route rather than by validateBillingChange:
+   * the rule ("a reason is required for an override") is about the request as a
+   * whole, not about one field against the current row. NULL on grace_days
+   * means "back to the standard policy" — see lib/billing/access.ts.
+   */
+  grace_days?: number | null;
+  grace_reason?: string | null;
+  grace_set_at?: string | null;
+  grace_set_by?: string | null;
 }
 
 export class BillingValidationError extends Error {}

@@ -14,10 +14,13 @@ import { join } from "node:path";
  *  3. Writing by repeating the date filter instead of by the ids it just
  *     decided on, which is how a job comes to touch rows it never reported.
  */
+// CRLF normalised: a Windows checkout gives \r\n, and the assertions below
+// match across line breaks, so without this they fail on the developer's own
+// machine and pass in CI.
 const src = readFileSync(
   join(process.cwd(), "src", "app", "api", "cron", "expire-subscriptions", "route.ts"),
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 describe("the expire-subscriptions cron route", () => {
   it("refuses to run at all when CRON_SECRET is not configured", () => {

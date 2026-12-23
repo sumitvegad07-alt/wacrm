@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useRouter } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
+import { isLockedOut } from "@/lib/billing/access";
 import { AppQueryProvider } from "@/components/providers/query-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
@@ -247,9 +248,11 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   }
 
   const now = new Date();
-  const expiryDate = account?.subscription_expires_at ? new Date(account.subscription_expires_at) : null;
-  const isTimeExpired = expiryDate ? expiryDate < now : false;
-  const isExpired = account && (account.subscription_status === 'expired' || account.subscription_status === 'deactivated' || isTimeExpired);
+  // THE access rule, and the only copy of it: lib/billing/access.ts. It
+  // also carries the grace period — a PAYING customer (status Active) keeps
+  // working for 7 days past their date, a trial gets none. header.tsx asks
+  // the same function, so the two can no longer disagree about who is in.
+  const isExpired = isLockedOut(account, now);
 
   if (isExpired) {
     return (

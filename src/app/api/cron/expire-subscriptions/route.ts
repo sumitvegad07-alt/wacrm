@@ -21,6 +21,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { serviceClient } from "@/lib/auth/superadmin";
+import { isUndefinedColumn } from "@/lib/auth/account-select";
 import { accountsToExpire, EXPIRED_STATUS, type ExpiryCandidate } from "@/lib/billing/expiry";
 
 export const maxDuration = 60;
@@ -41,21 +42,47 @@ export async function GET(req: NextRequest) {
   // the job moves out of. The real decision still happens in
   // accountsToExpire(), which is the tested one — this filter exists so a
   // tenant book of any size costs one small query, not a full table read.
-  const { data, error } = await admin
-    .from("accounts")
-    .select("id, name, subscription_status, subscription_expires_at, deleted_at")
-    .in("subscription_status", ["active", "trialing"])
-    .not("subscription_expires_at", "is", null)
-    .is("deleted_at", null)
-    .lt("subscription_expires_at", new Date().toISOString())
-    // 5,000 rather than PostgREST's default 1,000, which truncates in silence.
-    .range(0, 4999);
+  //
+  // NOTE the date filter is deliberately LOOSER than the decision. It asks for
+  // everything already past its expiry, including the paying customers still
+  // inside their 7-day grace; accountsToExpire() then leaves those alone. The
+  // filter cannot narrow to the grace itself, because the cut-off differs per
+  // account (grace_days is an override) and SQL here has no business knowing
+  // the policy — one rule, in lib/billing/access.ts.
+  //
+  // `grace_days` is selected through a ladder, like every additive column in
+  // this codebase: it arrives when the founder pastes migration 20261223120000,
+  // which is AFTER this deploy. Without the retry, the first night would fail
+  // with 42703 and nothing would be expired at all.
+  const selectRow = (cols: string) =>
+    admin
+      .from("accounts")
+      .select(cols)
+      .in("subscription_status", ["active", "trialing"])
+      .not("subscription_expires_at", "is", null)
+      .is("deleted_at", null)
+      .lt("subscription_expires_at", new Date().toISOString())
+      // 5,000 rather than PostgREST's default 1,000, which truncates in silence.
+      .range(0, 4999);
+
+  const BASE = "id, name, subscription_status, subscription_expires_at, deleted_at";
+  let { data, error } = await selectRow(`${BASE}, grace_days`);
+  if (isUndefinedColumn(error)) {
+    // No grace column yet, so every account falls back to the standard 7 days
+    // inside graceDaysFor(). That is the intended policy, not a degraded mode.
+    ({ data, error } = await selectRow(BASE));
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const lapsed = accountsToExpire((data ?? []) as ExpiryCandidate[], new Date());
+  const lapsed = accountsToExpire(
+    // `as unknown` because the select list is a variable (the grace ladder
+    // above), so PostgREST cannot infer the row shape from a literal.
+    ((data ?? []) as unknown) as ExpiryCandidate[],
+    new Date(),
+  );
 
   const expired = lapsed.map((a) => ({ id: a.id, name: a.name ?? "" }));
 

@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ChevronLeft, UserCircle2, AlertTriangle, Save, Trash2, ToggleLeft, Wrench, History, Phone, Mail } from "lucide-react";
+import { ChevronLeft, UserCircle2, AlertTriangle, Save, Trash2, ToggleLeft, Wrench, History, Phone, Mail, ShieldCheck } from "lucide-react";
 import { revokeLoginsConfirmText } from "@/lib/admin/portal-login-text";
 import { CompanyContactCard } from "@/components/admin/company-contact-card";
 import { displayRoleName, hasFullAccess } from "@/lib/auth/display-role";
@@ -26,6 +26,13 @@ import {
   locksTenantOut,
   type ModuleKey,
 } from "@/lib/admin/billing";
+import {
+  DEFAULT_PAID_GRACE_DAYS,
+  graceDaysFor,
+  lockoutAt,
+  type AccountAccessState,
+} from "@/lib/billing/access";
+import { formatDay } from "@/lib/admin/subscription-period";
 import {
   CUSTOM_FEATURES,
   type CustomFeature,
@@ -90,6 +97,13 @@ export default function CompanyDetailPage() {
   const [dmsEnabled, setDmsEnabled] = useState(false);
   const [portalSeats, setPortalSeats] = useState<string>("0");
   const [customFeatures, setCustomFeatures] = useState<string[]>([]);
+  /**
+   * Grace period. Blank means "the standard 7 days" — the policy lives in
+   * code (DEFAULT_PAID_GRACE_DAYS), not per account, so most accounts are left
+   * blank and follow whatever the policy is at the time.
+   */
+  const [graceDays, setGraceDays] = useState<string>("");
+  const [graceReason, setGraceReason] = useState("");
   const [modules, setModules] = useState<Record<string, boolean>>({});
   const [timeline, setTimeline] = useState<
     { occurred_at: string; category: string; summary: string }[]
@@ -115,6 +129,8 @@ export default function CompanyDetailPage() {
     setDmsEnabled(Array.isArray(c.addon_lines) && c.addon_lines.includes("dms"));
     setPortalSeats(String(c.portal_seats_limit ?? 0));
     setCustomFeatures(Array.isArray(c.custom_features) ? [...c.custom_features] : []);
+    setGraceDays(c.grace_days === null || c.grace_days === undefined ? "" : String(c.grace_days));
+    setGraceReason(c.grace_reason ?? "");
   };
 
   useEffect(() => {
@@ -176,6 +192,26 @@ export default function CompanyDetailPage() {
       return;
     }
 
+    // A grace override has to say why. The founder asked for a reason to be
+    // recorded, and an allowance that differs from the policy with nothing
+    // written beside it is unreadable six months later — including to him.
+    // The standard (blank) needs no reason: that IS the policy.
+    const graceText = graceDays.trim();
+    const graceNumber = Number(graceText);
+    const graceOverridden = graceText !== "";
+    if (graceOverridden && (!Number.isInteger(graceNumber) || graceNumber < 0 || graceNumber > 90)) {
+      setSaveMsg("Error: Grace days must be a whole number between 0 and 90, or blank for the standard. Nothing was saved.");
+      setTimeout(() => setSaveMsg(null), 10000);
+      setSaving(false);
+      return;
+    }
+    if (graceOverridden && graceReason.trim().length < 5) {
+      setSaveMsg("Error: Please write a reason for the grace period. Nothing was saved.");
+      setTimeout(() => setSaveMsg(null), 10000);
+      setSaving(false);
+      return;
+    }
+
     try {
       const send = (confirmRevokeLogins: boolean) =>
         fetch(`/api/admin/accounts/${id}`, {
@@ -190,6 +226,10 @@ export default function CompanyDetailPage() {
             addonLines: dmsEnabled ? ["dms"] : [],
             portalSeatsLimit: seatsValid ? seatsNumber : undefined,
             customFeatures,
+            // Blank clears the override and puts the account back on the
+            // standard policy, so null is sent deliberately, not skipped.
+            graceDays: graceOverridden ? graceNumber : null,
+            graceReason: graceOverridden ? graceReason.trim() : null,
             ...(confirmRevokeLogins ? { confirmRevokeLogins: true } : {}),
           }),
         });
@@ -446,6 +486,101 @@ export default function CompanyDetailPage() {
           <p className="text-xs text-muted-foreground">
             Leave blank for no expiry. Once this date passes the account is
             locked out, and the nightly job marks it Expired on its own.
+          </p>
+        </div>
+
+        {/* ── Grace period ──
+            The founder's rule, 2026-12-23: a PAYING customer (status Active)
+            keeps working for 7 days after their date; a trial gets none. The
+            7 is policy and lives in code, so this box is an OVERRIDE and blank
+            means "the standard" — leaving every account on the policy, which is
+            what makes changing the policy later a one-line edit.
+
+            It is shown for every account, including trials, on purpose: he has
+            to be able to see that a trial gets nothing without first having to
+            make it Active to find out. */}
+        <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-4 text-primary" />
+            <Label className="font-semibold">Grace period after expiry</Label>
+          </div>
+
+          {status === "active" ? (
+            <p className="text-xs text-muted-foreground">
+              This is a paid account, so it keeps working for a while after the
+              expiry date above. Leave the box blank for the standard{" "}
+              <span className="font-semibold text-foreground">
+                {DEFAULT_PAID_GRACE_DAYS} days
+              </span>
+              .
+            </p>
+          ) : (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              {status === "trialing"
+                ? "This account is on a trial, so it gets NO grace period. Access stops on the expiry date. Set the status to Active first if this customer has paid."
+                : "A grace period only applies while the status is Active. This account is locked out by its status right now, whatever is set here."}
+            </p>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1 sm:col-span-1">
+              <Label className="text-xs">Days</Label>
+              <Input
+                type="number"
+                min="0"
+                max="90"
+                value={graceDays}
+                onChange={(e) => setGraceDays(e.target.value)}
+                placeholder={`${DEFAULT_PAID_GRACE_DAYS} (standard)`}
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label className="text-xs">
+                Reason {graceDays.trim() !== "" && <span className="text-destructive">*</span>}
+              </Label>
+              <Input
+                value={graceReason}
+                onChange={(e) => setGraceReason(e.target.value)}
+                placeholder="Why this account gets a different allowance"
+                disabled={graceDays.trim() === ""}
+              />
+            </div>
+          </div>
+
+          {/* What the settings above actually mean for this customer, in a
+              sentence, computed by the SAME function the app locks on. A
+              number of days on its own does not tell him when somebody stops
+              being able to sign in. */}
+          {expiresAt ? (
+            <p className="text-xs text-muted-foreground">
+              {(() => {
+                const state: AccountAccessState = {
+                  subscription_status: status,
+                  subscription_expires_at: new Date(`${expiresAt}T00:00:00`).toISOString(),
+                  grace_days: graceDays.trim() === "" ? null : Number(graceDays),
+                };
+                const days = graceDaysFor(state);
+                const stops = lockoutAt(state);
+                if (locksTenantOut(status)) {
+                  return "Locked out now, by the status above.";
+                }
+                if (!stops) return null;
+                return days > 0
+                  ? `Expires ${formatDay(state.subscription_expires_at)}, then ${days} ${days === 1 ? "day" : "days"} of grace — access stops ${formatDay(stops.toISOString())}.`
+                  : `No grace: access stops on ${formatDay(state.subscription_expires_at)}.`;
+              })()}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              No expiry date is set, so nothing expires and the grace period never
+              comes into play.
+            </p>
+          )}
+
+          <p className="text-xs text-muted-foreground">
+            Set <span className="font-semibold text-foreground">0</span> to switch
+            the grace period off for this customer. A reason is required whenever
+            you change it from the standard.
           </p>
         </div>
 

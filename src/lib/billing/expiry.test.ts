@@ -110,12 +110,21 @@ describe("the status it writes", () => {
    * already locked out" guarantee needs re-reading — and a failing test is how
    * that conversation should start.
    */
-  it("matches the lockout rule the dashboard shell applies", () => {
+  it("decides on the very same date the app locks on", () => {
+    // Not "a similar comparison" — literally the same function. The guarantee
+    // this job rests on ("it cannot lock out anybody who is not already locked
+    // out") is only true while that stays so, which is why it is asserted
+    // rather than trusted.
+    const src = readFileSync(join(process.cwd(), "src", "lib", "billing", "expiry.ts"), "utf8");
+    expect(src).toContain("lockoutAt(account)");
+    expect(src).toMatch(/from ["']@\/lib\/billing\/access["']/);
+    // And no hand-rolled date comparison left behind beside it.
+    expect(src).not.toContain("account.subscription_expires_at)");
+
     const shell = readFileSync(
       join(process.cwd(), "src", "app", "(dashboard)", "dashboard-shell.tsx"),
       "utf8",
     );
-    expect(shell).toContain("const isTimeExpired = expiryDate ? expiryDate < now : false;");
-    expect(shell).toContain(`subscription_status === '${EXPIRED_STATUS}'`);
+    expect(shell).toContain("isLockedOut(account, now)");
   });
 });

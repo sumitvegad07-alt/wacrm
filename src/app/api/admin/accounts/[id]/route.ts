@@ -7,6 +7,7 @@ import {
   validateBillingChange,
   type AccountBillingState,
 } from "@/lib/admin/billing";
+import { DEFAULT_PAID_GRACE_DAYS, MAX_GRACE_DAYS } from "@/lib/billing/access";
 import { ADDON_LINES } from "@/lib/plans/catalog";
 import {
   isCustomFeatureKey,
@@ -123,6 +124,62 @@ export async function PATCH(
     const curCustom: string[] = customColumnExists
       ? ((cfRow as { custom_features?: string[] | null } | null)?.custom_features ?? [])
       : [];
+
+    // Grace period. A SEPARATE query for the same reason custom_features gets
+    // one: adding these to the select above would make this whole route answer
+    // "Account not found" — for every plan change, seat change and module
+    // toggle on every tenant — on any database where migration 20261223120000
+    // has not been pasted yet, and the founder pastes it after the deploy.
+    const { data: graceRow, error: graceErr } = await admin
+      .from("accounts")
+      .select("grace_days, grace_reason")
+      .eq("id", id)
+      .maybeSingle();
+    const graceColumnsExist = !isUndefinedColumn(graceErr);
+    const curGrace = graceColumnsExist
+      ? ((graceRow as { grace_days?: number | null; grace_reason?: string | null } | null) ?? {})
+      : {};
+
+    if (body.graceDays !== undefined) {
+      const d = body.graceDays;
+      if (d !== null && (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > MAX_GRACE_DAYS)) {
+        return NextResponse.json(
+          { error: `Grace days must be a whole number from 0 to ${MAX_GRACE_DAYS}, or blank for the standard ${DEFAULT_PAID_GRACE_DAYS}.` },
+          { status: 400 },
+        );
+      }
+      // A reason is required for an override and not for the standard. Checked
+      // HERE as well as in the browser: the screen is not the only caller a
+      // route can ever have, and the whole point of the reason is that the
+      // record is readable later.
+      const reason = typeof body.graceReason === "string" ? body.graceReason.trim() : "";
+      if (d !== null && reason.length < 5) {
+        return NextResponse.json(
+          { error: "Please give a reason for the grace period." },
+          { status: 400 },
+        );
+      }
+      if (!graceColumnsExist && d !== null) {
+        return NextResponse.json(
+          {
+            error:
+              "The grace period is not set up in the database yet. Paste RUN-THIS-SQL-grace-period.md into the Supabase SQL Editor and run it, then try again.",
+          },
+          { status: 400 },
+        );
+      }
+      if (graceColumnsExist) {
+        const newReason = d === null ? null : reason;
+        if ((curGrace.grace_days ?? null) !== d) patch.grace_days = d;
+        if ((curGrace.grace_reason ?? null) !== newReason) patch.grace_reason = newReason;
+        // Stamped only when the allowance itself moves, so re-saving the page
+        // does not keep rewriting "who changed it" with no change behind it.
+        if (patch.grace_days !== undefined) {
+          patch.grace_set_at = d === null ? null : new Date().toISOString();
+          patch.grace_set_by = d === null ? null : (ctx.userId ?? null);
+        }
+      }
+    }
 
     if (body.addonLines !== undefined) {
       if (

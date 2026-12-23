@@ -3,12 +3,10 @@
 //
 // ── What this does NOT do, and why that matters ──
 //
-// It does not take anybody's access away. `dashboard-shell.tsx` has always
-// locked a tenant out the moment `subscription_expires_at` is in the past,
-// whatever the status says:
-//
-//   const isTimeExpired = expiryDate ? expiryDate < now : false;
-//   const isExpired = status === 'expired' || status === 'deactivated' || isTimeExpired;
+// It does not take anybody's access away. The app has always locked a tenant
+// out by date on its own, and since 2026-12-23 that decision lives in exactly
+// one place — `isLockedOut()` in lib/billing/access.ts, which both
+// dashboard-shell.tsx and header.tsx call.
 //
 // So the lockout is already automatic. What was NOT automatic is the status
 // column: a trial that ran out in October still read "Trialing" in the
@@ -37,9 +35,24 @@
 // trials, but the same column drives both, the app already locks a lapsed
 // paid account out on the date, and leaving those reading "Active" would keep
 // the list lying about exactly the customers who matter most.
+//
+// ── The GRACE PERIOD, and the mistake this file must not make ──
+//
+// A paying customer (status Active) gets 7 days past their date before access
+// stops. Grace is only visible while the status is still `active`: the moment
+// this job writes `expired`, the STATUS locks them out and the dates stop
+// being consulted at all.
+//
+// So flipping an account on its expiry date would CANCEL the grace it was
+// meant to honour — the customer would be shut out on day 1 of a 7-day
+// window, by the very job that is supposed to change nothing. That is why the
+// date compared below is `lockoutAt()` from lib/billing/access.ts and not
+// `subscription_expires_at`. The two are the same thing for a trial, and a
+// week apart for a paying customer.
 // ============================================================
 
 import type { SubscriptionStatus } from "@/lib/admin/billing";
+import { lockoutAt } from "@/lib/billing/access";
 
 /** The statuses a lapsed account is moved OUT of. */
 const EXPIRABLE: readonly string[] = ["active", "trialing"];
@@ -52,27 +65,29 @@ export interface ExpiryCandidate {
   name?: string | null;
   subscription_status: string | null;
   subscription_expires_at: string | null;
+  /** The grace override. Absent until the migration is pasted; see access.ts. */
+  grace_days?: number | null;
   deleted_at?: string | null;
 }
 
 /**
- * Has this account's paid or trial period run out?
+ * Has this account's paid or trial period run out, grace included?
  *
- * Compared as instants, the same way `dashboard-shell.tsx` compares them, so
- * the job marks precisely the accounts the app is already turning away — not
- * one more, and never a day early. An unparseable date is treated as NOT
- * expired: refusing to act on a value we cannot read is the safe direction,
- * since the alternative is expiring somebody over a typo.
+ * The date is `lockoutAt()`, the same instant the app itself stops letting the
+ * tenant in, so this job marks precisely the accounts already being turned
+ * away — not one more, and never a day early. A date that cannot be read
+ * yields no lockout instant at all and is therefore left alone: refusing to
+ * act on a value we do not understand is the safe direction when the
+ * alternative is expiring a customer over a typo.
  */
 export function hasLapsed(account: ExpiryCandidate, now: Date): boolean {
   if (account.deleted_at) return false;
   if (!EXPIRABLE.includes(account.subscription_status ?? "")) return false;
-  if (!account.subscription_expires_at) return false;
 
-  const at = Date.parse(account.subscription_expires_at);
-  if (Number.isNaN(at)) return false;
+  const stops = lockoutAt(account);
+  if (!stops) return false;
 
-  return at < now.getTime();
+  return stops.getTime() < now.getTime();
 }
 
 /**

@@ -4,6 +4,7 @@ import { Link } from "@/components/ui/link";
 import { useRouter } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { graceState, isLockedOut } from "@/lib/billing/access";
 import { LogOut, Menu, ArrowLeft, KeyRound, Keyboard, Search, PanelLeftOpen } from "lucide-react";
 import { useAppShortcuts } from "@/components/layout/keyboard-shortcuts-provider";
 import {
@@ -94,11 +95,19 @@ export function Header({ onOpenSidebar, sidebarCollapsed = false, onExpandSideba
 
   const now = new Date();
   const expiryDate = account?.subscription_expires_at ? new Date(account.subscription_expires_at) : null;
-  const isTimeExpired = expiryDate ? expiryDate < now : false;
-  const isExpired = account && (account.subscription_status === 'expired' || account.subscription_status === 'deactivated' || isTimeExpired);
+  // One shared rule, in lib/billing/access.ts. This used to be the same
+  // expression written out again here and in dashboard-shell.tsx; the day the
+  // two drifted, a tenant would get a working header around a locked screen.
+  const isExpired = isLockedOut(account, now);
+  const grace = account ? graceState(account, now) : null;
   const daysUntilExpiry = expiryDate ? Math.ceil((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
   // Only warn in the final stretch before expiry — within 15 days, never earlier.
   const showExpiryWarning = !isExpired && daysUntilExpiry !== null && daysUntilExpiry <= 15 && daysUntilExpiry >= 0;
+  // Past the date but still working, because this is a paying customer inside
+  // their grace. Without this they would see NO warning at all during the one
+  // week when they most need to be told — the old banner stopped at the date,
+  // since back then the date was also the lockout.
+  const showGraceWarning = !isExpired && !!grace?.inGrace;
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
@@ -151,6 +160,14 @@ export function Header({ onOpenSidebar, sidebarCollapsed = false, onExpandSideba
         <div className="hidden flex-1 items-center justify-center px-4 md:flex">
           <div className="rounded-full border border-destructive/30 bg-destructive/15 px-3 py-1 text-xs font-semibold text-destructive dark:text-red-400">
             Your subscription is expiring on {expiryDate?.toLocaleDateString('en-GB').replace(/\//g, '-')}. Reach us today !!!
+          </div>
+        </div>
+      )}
+
+      {showGraceWarning && (
+        <div className="hidden flex-1 items-center justify-center px-4 md:flex">
+          <div className="rounded-full border border-destructive/40 bg-destructive/20 px-3 py-1 text-xs font-semibold text-destructive dark:text-red-400">
+            Your subscription has expired. You have {grace?.daysLeft} {grace?.daysLeft === 1 ? "day" : "days"} left to renew before access stops.
           </div>
         </div>
       )}

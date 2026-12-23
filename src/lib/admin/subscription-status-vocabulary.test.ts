@@ -110,22 +110,22 @@ describe("the subscription-status vocabulary", () => {
 
 describe("locksTenantOut", () => {
   /**
-   * Pinned against `dashboard-shell.tsx`, which is what actually does the
-   * locking. If that check and this helper drift, the superadmin screen warns
-   * about the wrong thing — which is worse than not warning at all.
+   * Pinned against the rule the app actually locks on. That rule used to be
+   * written out inside dashboard-shell.tsx, which is where this test used to
+   * read it; on 2026-12-23 it moved to lib/billing/access.ts, as one function
+   * both the shell and the header call. If this helper and that list drift,
+   * the superadmin screen warns about the wrong thing — worse than not
+   * warning at all.
    */
-  it("names the two statuses the dashboard shell locks on", () => {
-    const shell = readFileSync(
-      join(ROOT, "src", "app", "(dashboard)", "dashboard-shell.tsx"),
-      "utf8",
-    );
-    const line = /const isExpired = account &&([^;]*);/.exec(shell);
-    expect(line, "the lockout check moved — repoint this test").not.toBeNull();
+  it("names exactly the statuses lib/billing/access locks on", () => {
+    const access = readFileSync(join(ROOT, "src", "lib", "billing", "access.ts"), "utf8");
+    const line = /const BLOCKING_STATUSES: readonly string\[\] = \[([^\]]*)\]/.exec(access);
+    expect(line, "the lockout list moved — repoint this test").not.toBeNull();
 
     for (const status of SUBSCRIPTION_STATUSES) {
-      const shellLocks = line![1].includes(`'${status}'`);
-      expect(locksTenantOut(status), `dashboard-shell and locksTenantOut disagree on "${status}"`)
-        .toBe(shellLocks);
+      const accessLocks = line![1].includes(`"${status}"`);
+      expect(locksTenantOut(status), `access.ts and locksTenantOut disagree on "${status}"`)
+        .toBe(accessLocks);
     }
   });
 
