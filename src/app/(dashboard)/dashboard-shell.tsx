@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useRouter } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
-import { isLockedOut } from "@/lib/billing/access";
+import { canSelfExtend, isLockedOut, isTrialAccount } from "@/lib/billing/access";
 import { ExpiredScreen } from "@/components/billing/expired-screen";
 import { AppQueryProvider } from "@/components/providers/query-provider";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -266,10 +266,20 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         // the shared profile shape for one prefill. The customer can correct
         // the box anyway, which is the point of it being editable.
         userPhone={profile?.mobile ?? null}
-        // Admins only. A salesman cannot commit their company to anything, and
-        // the form asks for the company's own contact details. `owner` is the
-        // internal RLS flag for the person who signed up — also an admin.
-        canExtend={profile?.account_role === "admin" || profile?.account_role === "owner"}
+        // Both conditions, and neither is negotiable here: a PAID account
+        // (canSelfExtend — the founder's "paid accounts only") and an ADMIN. A
+        // salesman cannot commit their company to anything, and the form asks
+        // for the company's own contact details. `owner` is the internal RLS
+        // flag for the person who signed up, who is also an admin.
+        canExtend={
+          !!account &&
+          canSelfExtend(account) &&
+          (profile?.account_role === "admin" || profile?.account_role === "owner")
+        }
+        // Wording only, and decided in lib/billing/access.ts like every other
+        // judgement on this screen — this file deliberately holds no
+        // subscription_status comparison of its own.
+        isTrial={!!account && isTrialAccount(account)}
         onSignOut={async () => {
           await signOut();
           router.replace("/login");

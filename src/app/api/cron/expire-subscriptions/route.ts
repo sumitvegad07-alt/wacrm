@@ -58,7 +58,11 @@ export async function GET(req: NextRequest) {
     admin
       .from("accounts")
       .select(cols)
-      .in("subscription_status", ["active", "trialing"])
+      // Trials only, matching EXPIRABLE in lib/billing/expiry.ts. A lapsed
+      // PAID account deliberately keeps `active` so it keeps the EXTEND
+      // TEMPORARY button — see the comment there, which explains why that is
+      // the only thing distinguishing a paid account from a trial afterwards.
+      .in("subscription_status", ["trialing"])
       .not("subscription_expires_at", "is", null)
       .is("deleted_at", null)
       .lt("subscription_expires_at", new Date().toISOString())

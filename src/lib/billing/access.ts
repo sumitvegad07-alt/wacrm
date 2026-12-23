@@ -15,8 +15,9 @@
 //
 // An earlier version of this file gave every paying account an automatic,
 // invisible 7-day grace. The founder rejected it: he wants the customer to ASK.
-// An expired account sees the locked screen, presses EXTEND TEMPORARY, confirms
-// their company name, phone and email, and gets 7 more days — once.
+// An expired PAID account sees the locked screen, presses EXTEND TEMPORARY,
+// confirms their company name, phone and email, and gets 7 more days — once.
+// A trial gets the screen and no button: "Paid accounts only", 2026-12-24.
 //
 // So extra time now arrives two ways, and both land on `accounts.extended_until`:
 //
@@ -53,11 +54,39 @@ export const SELF_EXTEND_LIMIT = 1;
 const BLOCKING_STATUSES: readonly string[] = ["expired", "deactivated"];
 
 /**
- * A deactivated account is NOT extendable, by the customer or by the button.
- * Expiring is something that happens to a customer; being deactivated is
- * something OZZO did to them, and a self-service button must not undo it.
+ * Who may press EXTEND TEMPORARY: a PAID account and nobody else.
+ *
+ * The founder's rule, 2026-12-24: "Paid accounts only." A trial that has run
+ * out has run out — the trial length is the offer, and a button that adds a
+ * week to it would make every trial 17 days.
+ *
+ * `active` is the whole list, and that is only safe because of a matching rule
+ * in lib/billing/expiry.ts: the nightly job moves a lapsed TRIAL to `expired`
+ * and LEAVES A LAPSED PAID ACCOUNT ALONE. So a paid customer keeps `active`
+ * after their date passes (locked out by the date, not the status) and keeps
+ * the button, while `expired` comes to mean "was never a paying customer".
+ *
+ * That invariant is the only thing making this one-word list correct. It is
+ * asserted in access.test.ts and in expiry.test.ts, in both directions.
+ *
+ * Checked against live data 2026-12-24: of 26 accounts, `subscription_plan`
+ * distinguishes nothing (trials and paid customers both hold CRM / SFA / WFA),
+ * and `expired` already contained a lapsed trial — so neither the plan nor the
+ * expired status could have carried this on its own.
  */
-const EXTENDABLE_STATUSES: readonly string[] = ["active", "expired", "trialing"];
+const SELF_EXTENDABLE_STATUSES: readonly string[] = ["active"];
+
+/**
+ * Who OZZO may grant time to from the superadmin screen: anybody not
+ * deactivated. Expiring is something that happens to a customer; being
+ * deactivated is something OZZO did to them, and no amount of extra time
+ * should quietly undo it.
+ *
+ * Deliberately WIDER than the self-service list. The founder answering the
+ * phone to a trial who wants two more days is a sales decision; a trial
+ * helping themselves is not.
+ */
+const OZZO_EXTENDABLE_STATUSES: readonly string[] = ["active", "expired", "trialing"];
 
 export const DAY_MS = 86_400_000;
 
@@ -167,15 +196,48 @@ export function isLockedOut(
 }
 
 /**
- * May this account be given more time at all?
+ * Was this a TRIAL rather than a paying customer?
  *
- * Shared by the customer's button and by OZZO's own screen, so the one
- * exclusion that matters — a deactivated account — cannot be enforced in one
- * place and forgotten in the other.
+ * Only for WORDING — "Your free trial has ended" instead of "Your account is
+ * expired". Saying "expired" to somebody who never subscribed reads like a
+ * fault on our side, and the reply worth having from them is about buying.
+ *
+ * Lives here rather than in the shell so the shell holds no status comparison
+ * at all. access.test.ts forbids one there, because a second hand-rolled copy
+ * of the lockout rule is exactly how the first one drifted.
+ *
+ * Both spellings count: a lapsed trial keeps `trialing` until the nightly job
+ * moves it to `expired`, and `expired` only ever means a lapsed trial — see
+ * EXPIRABLE in lib/billing/expiry.ts.
  */
-export function isExtendable(account: AccountAccessState): boolean {
+export function isTrialAccount(account: AccountAccessState): boolean {
+  const status = account.subscription_status ?? "";
+  return status === "trialing" || status === "expired";
+}
+
+/**
+ * May this account's own admin press EXTEND TEMPORARY?
+ *
+ * PAID accounts only. Called by the expired screen to decide whether to show
+ * the button at all, and by the route to decide whether to honour it — the
+ * screen alone would be a suggestion, not a rule.
+ */
+export function canSelfExtend(account: AccountAccessState): boolean {
   if (account.deleted_at) return false;
-  return EXTENDABLE_STATUSES.includes(account.subscription_status ?? "");
+  return SELF_EXTENDABLE_STATUSES.includes(account.subscription_status ?? "");
+}
+
+/**
+ * May OZZO grant this account more time from the superadmin screen?
+ *
+ * Anybody but a deactivated or deleted account. Separate from
+ * `canSelfExtend` so the narrow rule and the wide one cannot be confused for
+ * each other, and so neither can be enforced in one place and forgotten in the
+ * other.
+ */
+export function canOzzoExtend(account: AccountAccessState): boolean {
+  if (account.deleted_at) return false;
+  return OZZO_EXTENDABLE_STATUSES.includes(account.subscription_status ?? "");
 }
 
 /**

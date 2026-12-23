@@ -14,9 +14,12 @@
 //
 // ── Three things that look like details and are not ──
 //
-// 1. Only an ADMIN sees the button. A salesman staring at a locked screen
-//    cannot commit their company to anything, and the form asks for the
-//    company's own contact details. They get the "contact us" message alone.
+// 1. The button needs BOTH a paid account and an ADMIN. Paid, because the
+//    founder's rule is "Paid accounts only" — a trial that has run out has run
+//    out. Admin, because a salesman staring at a locked screen cannot commit
+//    their company to anything, and the form asks for the company's own
+//    contact details. Anybody else gets the "contact us" message alone, which
+//    for a trial is exactly the conversation worth having.
 //
 // 2. SIGN OUT IS ALWAYS THERE. Without it an expired account is a dead end:
 //    the sidebar and header never render, so there is no sign-out anywhere on
@@ -47,8 +50,10 @@ interface ExpiredScreenProps {
   accountName?: string | null;
   userEmail?: string | null;
   userPhone?: string | null;
-  /** Only an account admin may ask for extra time. */
+  /** A paid account AND an account admin. Both, or no button. */
   canExtend: boolean;
+  /** A trial that ran out, rather than a subscription that lapsed. */
+  isTrial?: boolean;
   onSignOut: () => void;
 }
 
@@ -57,6 +62,7 @@ export function ExpiredScreen({
   userEmail,
   userPhone,
   canExtend,
+  isTrial = false,
   onSignOut,
 }: ExpiredScreenProps) {
   const [showForm, setShowForm] = useState(false);
@@ -113,10 +119,16 @@ export function ExpiredScreen({
           <Lock className="size-6 text-red-500" />
         </div>
 
-        <h2 className="mb-2 text-xl font-semibold text-foreground">Your account is expired</h2>
+        {/* A trial is told it was a trial. Saying "your account is expired" to
+            somebody who never subscribed reads like a fault on our side, and
+            the reply we want from them is about buying, not about a bug. */}
+        <h2 className="mb-2 text-xl font-semibold text-foreground">
+          {isTrial ? "Your free trial has ended" : "Your account is expired"}
+        </h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Your subscription has ended, so your workspace is locked. Please
-          contact us to renew it and we will switch you back on.
+          {isTrial
+            ? "Your trial period is over, so your workspace is locked. Talk to us about a plan and we will switch you back on — your data is safe and waiting."
+            : "Your subscription has ended, so your workspace is locked. Please contact us to renew it and we will switch you back on."}
         </p>
 
         {/* Three ways to reach OZZO, as links rather than text: this screen is
@@ -126,7 +138,9 @@ export function ExpiredScreen({
         <div className="mb-4 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
           <a
             href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(
-              `Hello OZZO, my account ${accountName ?? ""} has expired. Please help me renew it.`,
+              isTrial
+              ? `Hello OZZO, my trial for ${accountName ?? ""} has ended. Please tell me about your plans.`
+              : `Hello OZZO, my account ${accountName ?? ""} has expired. Please help me renew it.`,
             )}`}
             target="_blank"
             rel="noopener noreferrer"
@@ -144,7 +158,9 @@ export function ExpiredScreen({
           </a>
           <a
             href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
-              `Renew my OZZO subscription — ${accountName ?? ""}`,
+              isTrial
+                ? `OZZO plans — ${accountName ?? ""}`
+                : `Renew my OZZO subscription — ${accountName ?? ""}`,
             )}`}
             className="inline-flex items-center gap-2 text-foreground hover:text-primary hover:underline"
           >

@@ -21,7 +21,10 @@
 //
 // ── Which accounts it touches ──
 //
-//   active, trialing   ->  expired, once the date has passed
+//   trialing           ->  expired, once the date has passed
+//   active             ->  never. A lapsed PAID account keeps `active` so it
+//                          keeps the EXTEND TEMPORARY button; it is locked out
+//                          by the date regardless. See EXPIRABLE below.
 //   deactivated        ->  never. Somebody switched that on deliberately, and
 //                          overwriting it would erase that decision.
 //   expired            ->  never. Already said.
@@ -31,10 +34,17 @@
 //   soft-deleted       ->  never. Not a customer; excluded from every other
 //                          commercial figure for the same reason.
 //
-// It expires PAID accounts too, not just trials. The founder asked about
-// trials, but the same column drives both, the app already locks a lapsed
-// paid account out on the date, and leaving those reading "Active" would keep
-// the list lying about exactly the customers who matter most.
+// It expires TRIALS ONLY. An earlier version expired lapsed paid accounts too,
+// on the reasoning that the list should not call them Active; that is now
+// deliberately reversed, because the EXTEND TEMPORARY button is for paid
+// accounts and `subscription_status` is the only thing that can tell a paid
+// account from a trial once the date has passed. See EXPIRABLE below.
+//
+// The consequence to know: a lapsed PAID account keeps reading `active` in the
+// superadmin list. It is still locked out — by the date, which is what the app
+// has always locked on — and the list's period column says "Ended 22 days ago"
+// beside it, so nothing is hidden. What would be hidden, the other way round,
+// is which of those accounts ever paid.
 //
 // ── TEMPORARY EXTENSIONS, and why this job needs no special case ──
 //
@@ -54,8 +64,32 @@
 import type { SubscriptionStatus } from "@/lib/admin/billing";
 import { lockoutAt } from "@/lib/billing/access";
 
-/** The statuses a lapsed account is moved OUT of. */
-const EXPIRABLE: readonly string[] = ["active", "trialing"];
+/**
+ * The statuses a lapsed account is moved OUT of. TRIALS ONLY — and that is
+ * load-bearing, not a simplification.
+ *
+ * It is also what the founder actually asked for, on 2026-12-23: "if their
+ * TRIAL is expired automatically it's status should be marked expired
+ * automatically." The first version of this job also expired lapsed PAID
+ * accounts, which he had not asked for.
+ *
+ * Why it must stay trials-only: `canSelfExtend()` in lib/billing/access.ts
+ * lets a PAID account press EXTEND TEMPORARY and a trial not, and it decides
+ * that from `subscription_status` alone. Checked against live data on
+ * 2026-12-24, nothing else can carry that distinction — `subscription_plan`
+ * holds CRM / SFA / WFA for trials and paying customers alike, and `expired`
+ * already contained a lapsed trial. So the two rules together give `expired`
+ * one meaning, "was never a paying customer", and a lapsed paid account keeps
+ * `active`:
+ *
+ *   trialing + past date  ->  expired   (no button, by status)
+ *   active   + past date  ->  active    (locked out by DATE, keeps the button)
+ *
+ * If this list ever grows back to include `active`, a paying customer loses
+ * the button the first night after their subscription lapses — exactly when
+ * they need it. expiry.test.ts and access.test.ts both assert it.
+ */
+const EXPIRABLE: readonly string[] = ["trialing"];
 
 export const EXPIRED_STATUS: SubscriptionStatus = "expired";
 

@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { accountsToExpire, hasLapsed, EXPIRED_STATUS, type ExpiryCandidate } from "./expiry";
+import { canSelfExtend, isLockedOut } from "./access";
 import { SUBSCRIPTION_STATUSES } from "@/lib/admin/billing";
 
 const NOW = new Date("2026-12-23T12:00:00Z");
+const PAST = "2026-01-01T00:00:00Z";
 
 function account(over: Partial<ExpiryCandidate> = {}): ExpiryCandidate {
   return {
@@ -23,8 +25,15 @@ describe("hasLapsed", () => {
     expect(hasLapsed(account(), NOW)).toBe(true);
   });
 
-  it("expires a PAID account past its date too, not only trials", () => {
-    expect(hasLapsed(account({ subscription_status: "active" }), NOW)).toBe(true);
+  it("does NOT move a PAID account past its date — it keeps the button", () => {
+    // `hasLapsed` answers "should the job rewrite this row's status", not "is
+    // this account locked out". A lapsed paid account IS locked out, by the
+    // date; it just keeps `active`, which is the only remaining way to tell it
+    // from a trial. See EXPIRABLE in expiry.ts and the invariant block below.
+    expect(hasLapsed(account({ subscription_status: "active" }), NOW)).toBe(false);
+    expect(
+      isLockedOut({ subscription_status: "active", subscription_expires_at: PAST }, NOW),
+    ).toBe(true);
   });
 
   it("leaves an account whose date is still ahead", () => {
@@ -82,7 +91,9 @@ describe("accountsToExpire", () => {
       account({ id: "deleted", deleted_at: "2026-10-01T00:00:00Z" }),
     ];
 
-    expect(accountsToExpire(rows, NOW).map((a) => a.id)).toEqual(["lapsed-trial", "lapsed-paid"]);
+    // `lapsed-paid` is deliberately absent: a lapsed PAID account keeps
+    // `active` so it keeps the EXTEND TEMPORARY button. Trials only.
+    expect(accountsToExpire(rows, NOW).map((a) => a.id)).toEqual(["lapsed-trial"]);
   });
 
   it("is idempotent — a second run the same night finds nothing left", () => {
@@ -126,5 +137,75 @@ describe("the status it writes", () => {
       "utf8",
     );
     expect(shell).toContain("isLockedOut(account, now)");
+  });
+});
+
+// ============================================================
+// THE INVARIANT THAT TIES THE TWO FILES TOGETHER.
+//
+// `canSelfExtend` decides "is this a paid account?" from `subscription_status`
+// alone. That only works while this job leaves a lapsed PAID account on
+// `active` and moves only a lapsed TRIAL to `expired`. Break either half and a
+// paying customer loses the EXTEND TEMPORARY button on the first night after
+// their subscription lapses — exactly when they need it.
+//
+// Asserted here against the job, and in access.test.ts against the rule.
+// ============================================================
+describe("the paid-vs-trial invariant", () => {
+  const past = PAST;
+  const now = new Date("2026-06-01T00:00:00Z");
+
+  it("DOES expire a lapsed trial", () => {
+    const rows = accountsToExpire(
+      [{ id: "t", subscription_status: "trialing", subscription_expires_at: past }],
+      now,
+    );
+    expect(rows.map((r) => r.id)).toEqual(["t"]);
+  });
+
+  it("DOES NOT expire a lapsed paid account — it keeps the button", () => {
+    const rows = accountsToExpire(
+      [{ id: "p", subscription_status: "active", subscription_expires_at: past }],
+      now,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("a lapsed paid account is still LOCKED OUT, by the date", () => {
+    // The status staying `active` must not be mistaken for still having
+    // access. The lockout has always been by date and still is.
+    expect(
+      isLockedOut({ subscription_status: "active", subscription_expires_at: past }, now),
+    ).toBe(true);
+  });
+
+  it("the two rules agree: whatever this job expires, cannot self-extend", () => {
+    const statuses = ["active", "trialing", "expired", "deactivated"];
+    for (const subscription_status of statuses) {
+      const row = { id: subscription_status, subscription_status, subscription_expires_at: past };
+      const expired = accountsToExpire([row], now).length === 1;
+      if (expired) {
+        // If the job moves it, it was a trial, so it must not get the button.
+        expect(canSelfExtend({ ...row, subscription_status: "expired" })).toBe(false);
+      }
+    }
+  });
+
+  it("the job's own list is trials only", () => {
+    // A direct read of the source, so widening EXPIRABLE back to include
+    // `active` fails here with the reason attached rather than somewhere far
+    // away in a UI test.
+    const src = readFileSync(
+      new URL("./expiry.ts", import.meta.url),
+      "utf8",
+    ).replace(/\r\n/g, "\n");
+    const list = src.match(/const EXPIRABLE: readonly string\[\] = \[([^\]]*)\]/);
+    expect(list, "EXPIRABLE should still be declared in expiry.ts").toBeTruthy();
+    expect(list![1]).toContain("trialing");
+    expect(
+      list![1],
+      "EXPIRABLE must NOT include `active`: a lapsed paid account has to keep " +
+        "`active` or it loses the EXTEND TEMPORARY button. See the comment in expiry.ts.",
+    ).not.toContain("active");
   });
 });

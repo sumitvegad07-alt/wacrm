@@ -9,7 +9,8 @@ import {
   extensionEndsAt,
   extensionState,
   hasLiveExtension,
-  isExtendable,
+  canOzzoExtend,
+  canSelfExtend,
   isLockedOut,
   lockoutAt,
   type AccountAccessState,
@@ -100,7 +101,8 @@ describe("isLockedOut — with an extension", () => {
       extended_until: "2026-12-30T00:00:00Z",
     });
     expect(isLockedOut(deactivated, NOW)).toBe(true);
-    expect(isExtendable(deactivated)).toBe(false);
+    expect(canSelfExtend(deactivated)).toBe(false);
+    expect(canOzzoExtend(deactivated)).toBe(false);
   });
 
   it("ignores an extension that has already been spent", () => {
@@ -192,16 +194,50 @@ describe("extensionState", () => {
   });
 });
 
-describe("isExtendable", () => {
-  it("covers a lapsed or live account", () => {
-    expect(isExtendable(account({ subscription_status: "expired" }))).toBe(true);
-    expect(isExtendable(account({ subscription_status: "active" }))).toBe(true);
-    expect(isExtendable(account({ subscription_status: "trialing" }))).toBe(true);
+describe("canSelfExtend — the customer's own button", () => {
+  // "Paid accounts only", founder, 2026-12-24. The trial length is the offer;
+  // a button that adds a week to it would make every trial 17 days.
+  it("a paid account may press it", () => {
+    expect(canSelfExtend(account({ subscription_status: "active" }))).toBe(true);
   });
 
-  it("refuses a deactivated or deleted account", () => {
-    expect(isExtendable(account({ subscription_status: "deactivated" }))).toBe(false);
-    expect(isExtendable(account({ deleted_at: "2026-01-01T00:00:00Z" }))).toBe(false);
+  it("A TRIAL MAY NOT. This is the founder's rule, not a detail", () => {
+    expect(canSelfExtend(account({ subscription_status: "trialing" }))).toBe(false);
+  });
+
+  it("an `expired` account may not either — it is a lapsed TRIAL", () => {
+    // Load-bearing, and the reason expiry.ts expires trials only. The nightly
+    // job moves a lapsed trial to `expired` and leaves a lapsed PAID account
+    // on `active`, so by the time a status is `expired` it was never paid.
+    // Checked against live data 2026-12-24: `expired` already held a lapsed
+    // trial (001318), and no paying customer.
+    expect(canSelfExtend(account({ subscription_status: "expired" }))).toBe(false);
+  });
+
+  it("a deactivated or deleted account may not", () => {
+    expect(canSelfExtend(account({ subscription_status: "deactivated" }))).toBe(false);
+    expect(canSelfExtend(account({ deleted_at: "2026-01-01T00:00:00Z" }))).toBe(false);
+  });
+});
+
+describe("canOzzoExtend — the founder's own grant", () => {
+  // Deliberately WIDER. Him answering the phone to a trial who wants two more
+  // days is a sales decision; a trial helping themselves is not.
+  it("covers everything the customer's button covers", () => {
+    for (const status of ["active", "expired", "trialing"]) {
+      expect(canOzzoExtend(account({ subscription_status: status }))).toBe(true);
+    }
+  });
+
+  it("is wider than the customer's own button, which is the point", () => {
+    const trial = account({ subscription_status: "trialing" });
+    expect(canSelfExtend(trial)).toBe(false);
+    expect(canOzzoExtend(trial)).toBe(true);
+  });
+
+  it("still stops at a deactivated or deleted account", () => {
+    expect(canOzzoExtend(account({ subscription_status: "deactivated" }))).toBe(false);
+    expect(canOzzoExtend(account({ deleted_at: "2026-01-01T00:00:00Z" }))).toBe(false);
   });
 });
 

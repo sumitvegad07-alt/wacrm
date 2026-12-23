@@ -7,7 +7,7 @@ import {
   validateBillingChange,
   type AccountBillingState,
 } from "@/lib/admin/billing";
-import { isExtendable, type AccountAccessState } from "@/lib/billing/access";
+import { canOzzoExtend, type AccountAccessState } from "@/lib/billing/access";
 import { ADDON_LINES } from "@/lib/plans/catalog";
 import {
   isCustomFeatureKey,
@@ -180,14 +180,15 @@ export async function PATCH(
         );
       }
 
-      // A deactivated account is not extendable, here or from the customer's
-      // own button — the same function says so in both places, so the rule
-      // cannot be enforced on one path and forgotten on the other.
+      // OZZO may grant time to anybody but a deactivated account — a WIDER
+      // rule than the customer's own button, which is paid accounts only. Two
+      // named functions rather than one with a flag, so the narrow rule and
+      // the wide one cannot be mistaken for each other.
       const after: AccountAccessState = {
         subscription_status: (patch.subscription_status ?? current.subscription_status) as string | null,
         subscription_expires_at: null,
       };
-      if (next !== null && !isExtendable(after)) {
+      if (next !== null && !canOzzoExtend(after)) {
         return NextResponse.json(
           { error: "A deactivated account cannot be given a temporary extension. Set it to Active or Expired first." },
           { status: 400 },

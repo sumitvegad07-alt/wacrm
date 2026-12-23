@@ -7,7 +7,7 @@
 //
 // ── Who may call it ──
 //
-// An ADMIN of the account, and the account's own admin only. The caller is
+// An ADMIN of a PAID account, and the account's own admin only. The caller is
 // identified from their own session (requireRole), never from anything the
 // request body claims — the body carries contact details, not an account id,
 // so there is nothing in it to forge.
@@ -35,7 +35,7 @@ import { serviceClient } from "@/lib/auth/superadmin";
 import {
   SELF_EXTEND_DAYS,
   extensionEndsAt,
-  isExtendable,
+  canSelfExtend,
   isLockedOut,
   type AccountAccessState,
 } from "@/lib/billing/access";
@@ -101,14 +101,16 @@ export async function POST(req: NextRequest) {
     const state = account as unknown as AccountAccessState & { id: string; name: string };
     const now = new Date();
 
-    // A deactivated account is not extendable — that was OZZO's decision, not a
-    // lapse, and a self-service button must not reverse it. Same rule the
-    // superadmin screen uses, from the same function.
-    if (!isExtendable(state)) {
+    // PAID accounts only ("Paid accounts only", founder, 2026-12-24). Checked
+    // here and not only on the screen: the screen hiding a button is a
+    // suggestion, this is the rule. A trial, or an account OZZO deactivated,
+    // gets the same answer — pointing at a person, which is the outcome the
+    // founder wants from a trial anyway.
+    if (!canSelfExtend(state)) {
       return NextResponse.json(
         {
           error:
-            "This account cannot be extended from here. Please contact OZZO support.",
+            "This account cannot be extended from here. Please contact OZZO to renew your subscription.",
         },
         { status: 403 },
       );
