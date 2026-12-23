@@ -40,20 +40,20 @@ export async function GET(req: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-    // Grace allowances, in a SEPARATE query on purpose. Putting `grace_days`
-    // in the select above would make this route — the whole company list —
-    // fail on any database where migration 20261223120000 has not been pasted
-    // yet, and the founder pastes it after the deploy. A missing column here
-    // just means every account is on the standard policy, which is true.
+    // Extensions, in a SEPARATE query on purpose. Putting `extended_until` in
+    // the select above would make this route — the whole company list — fail on
+    // any database where migration 20261223120000 has not been pasted yet, and
+    // the founder pastes it after the deploy. A missing column just means
+    // nobody has an extension, which is true.
     const { data: graceRows, error: graceErr } = await admin
       .from("accounts")
-      .select("id, grace_days");
-    const graceById = new Map<string, number | null>(
+      .select("id, extended_until");
+    const extendedById = new Map<string, string | null>(
       isUndefinedColumn(graceErr)
         ? []
-        : ((graceRows ?? []) as { id: string; grace_days: number | null }[]).map((g) => [
+        : ((graceRows ?? []) as { id: string; extended_until: string | null }[]).map((g) => [
             g.id,
-            g.grace_days,
+            g.extended_until,
           ]),
     );
 
@@ -73,10 +73,9 @@ export async function GET(req: NextRequest) {
         subscription_plan: c.subscription_plan,
         created_at: c.created_at,
         subscription_expires_at: c.subscription_expires_at,
-        // The grace OVERRIDE, not the effective allowance: undefined/null means
-        // "the standard", and only lib/billing/access.ts gets to say what that
-        // is. Sending a resolved number would put the policy in two places.
-        grace_days: graceById.get(c.id) ?? null,
+        // Whether a temporary extension is running. Resolved into "is it live"
+        // by lib/billing/access.ts, never here: one rule, one place.
+        extended_until: extendedById.get(c.id) ?? null,
         addons: c.addons ?? [],
         deleted_at: c.deleted_at,
         owner_name: owner?.full_name ?? null,

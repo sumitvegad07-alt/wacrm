@@ -5,6 +5,7 @@ import { useRouter } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { isLockedOut } from "@/lib/billing/access";
+import { ExpiredScreen } from "@/components/billing/expired-screen";
 import { AppQueryProvider } from "@/components/providers/query-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
@@ -248,46 +249,32 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   }
 
   const now = new Date();
-  // THE access rule, and the only copy of it: lib/billing/access.ts. It
-  // also carries the grace period — a PAYING customer (status Active) keeps
-  // working for 7 days past their date, a trial gets none. header.tsx asks
-  // the same function, so the two can no longer disagree about who is in.
+  // THE access rule, and the only copy of it: lib/billing/access.ts. It also
+  // honours a temporary extension, which is why a tenant can be `expired` and
+  // still let in. header.tsx asks the same function, so the two can no longer
+  // disagree about who is in.
   const isExpired = isLockedOut(account, now);
 
   if (isExpired) {
     return (
-      <div className="app-shell flex items-center justify-center bg-background px-4">
-        <div className="w-full max-w-md rounded-xl border border-border bg-card p-8 text-center shadow-sm">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-500/10">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-500"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          </div>
-          <h2 className="mb-2 text-xl font-semibold text-foreground">Subscription Expired</h2>
-          <p className="mb-2 text-sm text-muted-foreground">
-            Your subscription to the CRM has expired. Please renew it or contact support to restore access to your workspace.
-          </p>
-          {account?.name && (
-            <p className="mb-6 text-xs text-muted-foreground">
-              Signed in to <span className="text-foreground font-medium">{account.name}</span>
-              {user?.email ? <> as {user.email}</> : null}
-            </p>
-          )}
-          {/* Without this, an expired account is a dead end: the sidebar and
-              header never render, so there is no sign-out anywhere on the
-              screen and no way to switch to another account. A user with a
-              second, perfectly valid workspace is locked out of it entirely and
-              the only escape is clearing cookies by hand. */}
-          <button
-            type="button"
-            onClick={async () => {
-              await signOut();
-              router.replace("/login");
-            }}
-            className="w-full rounded-md border border-border bg-muted px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted/70"
-          >
-            Sign out
-          </button>
-        </div>
-      </div>
+      <ExpiredScreen
+        accountName={account?.name}
+        userEmail={user?.email}
+        // So the form opens already filled in. `mobile` is the only number the
+        // client-side Profile carries; the sign-up `phone` column exists on the
+        // row but is not in that type, and adding it here would mean touching
+        // the shared profile shape for one prefill. The customer can correct
+        // the box anyway, which is the point of it being editable.
+        userPhone={profile?.mobile ?? null}
+        // Admins only. A salesman cannot commit their company to anything, and
+        // the form asks for the company's own contact details. `owner` is the
+        // internal RLS flag for the person who signed up — also an admin.
+        canExtend={profile?.account_role === "admin" || profile?.account_role === "owner"}
+        onSignOut={async () => {
+          await signOut();
+          router.replace("/login");
+        }}
+      />
     );
   }
 

@@ -44,16 +44,16 @@ export async function GET(req: NextRequest) {
   // tenant book of any size costs one small query, not a full table read.
   //
   // NOTE the date filter is deliberately LOOSER than the decision. It asks for
-  // everything already past its expiry, including the paying customers still
-  // inside their 7-day grace; accountsToExpire() then leaves those alone. The
-  // filter cannot narrow to the grace itself, because the cut-off differs per
-  // account (grace_days is an override) and SQL here has no business knowing
-  // the policy — one rule, in lib/billing/access.ts.
+  // everything already past its expiry, including the customers still inside a
+  // temporary extension; accountsToExpire() then leaves those alone. The filter
+  // cannot narrow further, because the cut-off differs per account, and SQL
+  // here has no business knowing the rule — there is one, in
+  // lib/billing/access.ts.
   //
-  // `grace_days` is selected through a ladder, like every additive column in
-  // this codebase: it arrives when the founder pastes migration 20261223120000,
-  // which is AFTER this deploy. Without the retry, the first night would fail
-  // with 42703 and nothing would be expired at all.
+  // `extended_until` is selected through a ladder, like every additive column
+  // in this codebase: it arrives when the founder pastes migration
+  // 20261223120000, which is AFTER this deploy. Without the retry, the first
+  // night would fail with 42703 and nothing would be expired at all.
   const selectRow = (cols: string) =>
     admin
       .from("accounts")
@@ -66,10 +66,10 @@ export async function GET(req: NextRequest) {
       .range(0, 4999);
 
   const BASE = "id, name, subscription_status, subscription_expires_at, deleted_at";
-  let { data, error } = await selectRow(`${BASE}, grace_days`);
+  let { data, error } = await selectRow(`${BASE}, extended_until`);
   if (isUndefinedColumn(error)) {
-    // No grace column yet, so every account falls back to the standard 7 days
-    // inside graceDaysFor(). That is the intended policy, not a degraded mode.
+    // No extension column yet, so nobody has an extension — which is true, and
+    // leaves this job behaving exactly as it did before the feature existed.
     ({ data, error } = await selectRow(BASE));
   }
 

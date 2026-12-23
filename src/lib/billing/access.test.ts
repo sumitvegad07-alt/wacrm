@@ -3,17 +3,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_PAID_GRACE_DAYS,
-  MAX_GRACE_DAYS,
-  graceDaysFor,
-  graceState,
+  DAY_MS,
+  SELF_EXTEND_DAYS,
+  SELF_EXTEND_LIMIT,
+  extensionEndsAt,
+  extensionState,
+  hasLiveExtension,
+  isExtendable,
   isLockedOut,
   lockoutAt,
   type AccountAccessState,
 } from "./access";
 
 const NOW = new Date("2026-12-23T12:00:00Z");
-const DAY = 86_400_000;
 
 function account(over: Partial<AccountAccessState> = {}): AccountAccessState {
   return {
@@ -23,102 +25,22 @@ function account(over: Partial<AccountAccessState> = {}): AccountAccessState {
   };
 }
 
-describe("graceDaysFor — paid accounts only", () => {
-  it("gives a paying customer the standard 7 days", () => {
-    expect(graceDaysFor(account())).toBe(DEFAULT_PAID_GRACE_DAYS);
-    expect(DEFAULT_PAID_GRACE_DAYS).toBe(7);
-  });
-
-  /** The founder's instruction, in one test: trials get nothing. */
-  it("gives a trial nothing", () => {
-    expect(graceDaysFor(account({ subscription_status: "trialing" }))).toBe(0);
-  });
-
-  it("gives a trial nothing even if somebody set grace_days on it", () => {
-    expect(
-      graceDaysFor(account({ subscription_status: "trialing", grace_days: 30 })),
-    ).toBe(0);
-  });
-
-  it("gives an already-expired or deactivated account nothing", () => {
-    expect(graceDaysFor(account({ subscription_status: "expired" }))).toBe(0);
-    expect(graceDaysFor(account({ subscription_status: "deactivated" }))).toBe(0);
-  });
-
-  it("honours a per-account override, including zero", () => {
-    expect(graceDaysFor(account({ grace_days: 14 }))).toBe(14);
-    expect(graceDaysFor(account({ grace_days: 0 }))).toBe(0);
-  });
-
-  it("caps an override at the ceiling the CHECK constraint enforces", () => {
-    expect(graceDaysFor(account({ grace_days: 700 }))).toBe(MAX_GRACE_DAYS);
-  });
-
-  /**
-   * NULL is "use the standard", which is what keeps the policy in code. If NULL
-   * meant zero, every existing account would have been locked out on its date
-   * and the column would have to be backfilled for the policy to apply at all.
-   */
-  it("treats a blank column as the standard, not as zero", () => {
-    expect(graceDaysFor(account({ grace_days: null }))).toBe(7);
-    expect(graceDaysFor(account({ grace_days: undefined }))).toBe(7);
-  });
-
-  /**
-   * The column arrives when the founder pastes the migration, which is after
-   * the deploy. Until then the field is simply absent from the row.
-   */
-  it("gives the standard on a database where the column does not exist yet", () => {
-    const row = { subscription_status: "active", subscription_expires_at: "2026-12-20T00:00:00Z" };
-    expect(graceDaysFor(row)).toBe(7);
-  });
-
-  it("falls back to the standard rather than to zero on an unreadable value", () => {
-    expect(graceDaysFor(account({ grace_days: NaN }))).toBe(7);
-    expect(graceDaysFor(account({ grace_days: -3 }))).toBe(7);
-    expect(graceDaysFor(account({ grace_days: 2.5 }))).toBe(7);
+describe("the shape of the feature", () => {
+  it("buys 7 days, once", () => {
+    expect(SELF_EXTEND_DAYS).toBe(7);
+    // One. Without this the button is not a grace period, it is a free
+    // product: anybody could press it every seven days forever.
+    expect(SELF_EXTEND_LIMIT).toBe(1);
   });
 });
 
-describe("lockoutAt", () => {
-  it("is the expiry plus the grace for a paid account", () => {
-    const at = lockoutAt(account({ subscription_expires_at: "2026-12-20T00:00:00Z" }));
-    expect(at?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
+describe("isLockedOut — without any extension", () => {
+  it("locks out once the date has passed", () => {
+    expect(isLockedOut(account({ subscription_expires_at: "2026-12-20T00:00:00Z" }), NOW)).toBe(true);
   });
 
-  it("is the expiry itself for a trial", () => {
-    const at = lockoutAt(
-      account({ subscription_status: "trialing", subscription_expires_at: "2026-12-20T00:00:00Z" }),
-    );
-    expect(at?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
-  });
-
-  it("is nothing at all when no expiry was ever set", () => {
-    expect(lockoutAt(account({ subscription_expires_at: null }))).toBeNull();
-  });
-
-  it("is nothing at all when the date cannot be read", () => {
-    expect(lockoutAt(account({ subscription_expires_at: "soon" }))).toBeNull();
-  });
-});
-
-describe("isLockedOut", () => {
-  it("lets a paying customer work through the grace window", () => {
-    // 3 days past the date, 7 days of grace.
-    expect(isLockedOut(account({ subscription_expires_at: "2026-12-20T00:00:00Z" }), NOW)).toBe(false);
-  });
-
-  it("locks the same customer out once the grace runs out", () => {
-    expect(isLockedOut(account({ subscription_expires_at: "2026-12-10T00:00:00Z" }), NOW)).toBe(true);
-  });
-
-  /** The behaviour change the founder asked for, stated as one test. */
-  it("locks a lapsed TRIAL out immediately, with no grace", () => {
-    const trial = account({
-      subscription_status: "trialing",
-      subscription_expires_at: "2026-12-22T00:00:00Z",
-    });
-    expect(isLockedOut(trial, NOW)).toBe(true);
+  it("lets a customer in before their date", () => {
+    expect(isLockedOut(account({ subscription_expires_at: "2027-03-01T00:00:00Z" }), NOW)).toBe(false);
   });
 
   it("locks out on status whatever the dates say", () => {
@@ -136,61 +58,157 @@ describe("isLockedOut", () => {
     expect(isLockedOut(undefined, NOW)).toBe(false);
   });
 
-  it("is still inside the grace at the exact instant it ends", () => {
-    const expires = new Date(NOW.getTime() - 7 * DAY).toISOString();
-    // expiry + 7 days === NOW exactly.
-    expect(isLockedOut(account({ subscription_expires_at: expires }), NOW)).toBe(false);
-    // One millisecond later, it is over.
-    expect(isLockedOut(account({ subscription_expires_at: expires }), new Date(NOW.getTime() + 1))).toBe(true);
-  });
-
   /**
-   * An override of 0 must behave exactly as the app did before grace existed,
-   * so the founder can switch grace off for one account and get the old rule.
+   * The column arrives when the founder pastes the migration, which is after
+   * the deploy. Until then the field is simply absent, and the app must behave
+   * exactly as it did before the feature existed.
    */
-  it("reproduces the old same-day lockout when grace is set to zero", () => {
-    const noGrace = account({ grace_days: 0, subscription_expires_at: "2026-12-22T00:00:00Z" });
-    expect(isLockedOut(noGrace, NOW)).toBe(true);
+  it("behaves as before on a database without the extension column", () => {
+    const row = { subscription_status: "expired", subscription_expires_at: "2026-12-20T00:00:00Z" };
+    expect(isLockedOut(row, NOW)).toBe(true);
   });
 });
 
-describe("graceState", () => {
-  it("describes a customer currently inside their grace", () => {
-    const s = graceState(account({ subscription_expires_at: "2026-12-20T00:00:00Z" }), NOW);
-    expect(s.inGrace).toBe(true);
-    expect(s.days).toBe(7);
+describe("isLockedOut — with an extension", () => {
+  /** The whole point of the feature, in one test. */
+  it("lets an EXPIRED account in while its extension is running", () => {
+    const extended = account({
+      subscription_status: "expired",
+      subscription_expires_at: "2026-12-01T00:00:00Z",
+      extended_until: "2026-12-30T00:00:00Z",
+    });
+    expect(isLockedOut(extended, NOW)).toBe(false);
+  });
+
+  it("locks the same account out again the moment the extension runs out", () => {
+    const spent = account({
+      subscription_status: "expired",
+      subscription_expires_at: "2026-12-01T00:00:00Z",
+      extended_until: "2026-12-22T00:00:00Z",
+    });
+    expect(isLockedOut(spent, NOW)).toBe(true);
+  });
+
+  /**
+   * A DEACTIVATED account is not a lapse, it is something OZZO did. A
+   * self-service button must not reverse it, and an old extension left on the
+   * row must not either.
+   */
+  it("still locks out a DEACTIVATED account that holds a live extension", () => {
+    const deactivated = account({
+      subscription_status: "deactivated",
+      extended_until: "2026-12-30T00:00:00Z",
+    });
+    expect(isLockedOut(deactivated, NOW)).toBe(true);
+    expect(isExtendable(deactivated)).toBe(false);
+  });
+
+  it("ignores an extension that has already been spent", () => {
+    const old = account({
+      subscription_status: "expired",
+      extended_until: "2026-01-01T00:00:00Z",
+    });
+    expect(hasLiveExtension(old, NOW)).toBe(false);
+    expect(isLockedOut(old, NOW)).toBe(true);
+  });
+
+  it("ignores a date it cannot read rather than letting anybody in on it", () => {
+    const junk = account({ subscription_status: "expired", extended_until: "next tuesday" });
+    expect(hasLiveExtension(junk, NOW)).toBe(false);
+    expect(isLockedOut(junk, NOW)).toBe(true);
+  });
+
+  it("is locked out at the exact instant the extension ends, and in one ms before", () => {
+    const until = new Date(NOW.getTime() + 1).toISOString();
+    const a = account({ subscription_status: "expired", extended_until: until });
+    expect(isLockedOut(a, NOW)).toBe(false);
+    expect(isLockedOut(a, new Date(NOW.getTime() + 2))).toBe(true);
+  });
+});
+
+describe("lockoutAt", () => {
+  it("is the expiry when there is no extension", () => {
+    expect(lockoutAt(account())?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
+  });
+
+  it("is the extension when that is later", () => {
+    const a = account({ extended_until: "2026-12-30T00:00:00Z" });
+    expect(lockoutAt(a)?.toISOString()).toBe("2026-12-30T00:00:00.000Z");
+  });
+
+  /**
+   * An extension can only ever move the lockout LATER. Every expired account
+   * keeps its old extension date forever, so a spent one must not be read as a
+   * shortening of a subscription that has since been renewed.
+   */
+  it("is never SHORTENED by a spent extension", () => {
+    const renewed = account({
+      subscription_expires_at: "2027-06-01T00:00:00Z",
+      extended_until: "2026-12-30T00:00:00Z",
+    });
+    expect(lockoutAt(renewed)?.toISOString()).toBe("2027-06-01T00:00:00.000Z");
+  });
+
+  it("is nothing at all when no expiry was ever set", () => {
+    expect(lockoutAt(account({ subscription_expires_at: null }))).toBeNull();
+  });
+});
+
+describe("extensionEndsAt", () => {
+  /**
+   * Counted from NOW, not from the expiry date. The customer pressing the
+   * button is already locked out, possibly weeks after their date — "7 days
+   * from your expiry" would hand them an extension that ran out before they
+   * asked for it.
+   */
+  it("counts from now, not from the expiry date", () => {
+    const old = account({ subscription_expires_at: "2026-10-01T00:00:00Z" });
+    const until = extensionEndsAt(old, NOW);
+    expect(until.getTime()).toBe(NOW.getTime() + 7 * DAY_MS);
+  });
+
+  it("never shortens an extension that is already running longer", () => {
+    const longer = account({ extended_until: "2027-01-30T00:00:00Z" });
+    expect(extensionEndsAt(longer, NOW).toISOString()).toBe("2027-01-30T00:00:00.000Z");
+  });
+
+  it("takes a different length when OZZO grants one", () => {
+    expect(extensionEndsAt(account(), NOW, 30).getTime()).toBe(NOW.getTime() + 30 * DAY_MS);
+  });
+});
+
+describe("extensionState", () => {
+  it("counts the days left for a screen to show", () => {
+    const s = extensionState(account({ extended_until: "2026-12-27T00:00:00Z" }), NOW);
+    expect(s.active).toBe(true);
     expect(s.daysLeft).toBe(4);
-    expect(s.endsAt?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
   });
 
-  it("is not 'in grace' before the date has even passed", () => {
-    const s = graceState(account({ subscription_expires_at: "2027-03-01T00:00:00Z" }), NOW);
-    expect(s.inGrace).toBe(false);
+  it("is inactive with no extension at all", () => {
+    const s = extensionState(account(), NOW);
+    expect(s.active).toBe(false);
     expect(s.daysLeft).toBeNull();
-    // The entitlement is still reported, so the screen can say what WOULD happen.
-    expect(s.days).toBe(7);
-  });
-
-  it("is not 'in grace' once the grace is over", () => {
-    expect(graceState(account({ subscription_expires_at: "2026-11-01T00:00:00Z" }), NOW).inGrace).toBe(false);
-  });
-
-  it("reports no grace at all for a lapsed trial", () => {
-    const s = graceState(
-      account({ subscription_status: "trialing", subscription_expires_at: "2026-12-20T00:00:00Z" }),
-      NOW,
-    );
-    expect(s.days).toBe(0);
-    expect(s.inGrace).toBe(false);
     expect(s.endsAt).toBeNull();
+  });
+});
+
+describe("isExtendable", () => {
+  it("covers a lapsed or live account", () => {
+    expect(isExtendable(account({ subscription_status: "expired" }))).toBe(true);
+    expect(isExtendable(account({ subscription_status: "active" }))).toBe(true);
+    expect(isExtendable(account({ subscription_status: "trialing" }))).toBe(true);
+  });
+
+  it("refuses a deactivated or deleted account", () => {
+    expect(isExtendable(account({ subscription_status: "deactivated" }))).toBe(false);
+    expect(isExtendable(account({ deleted_at: "2026-01-01T00:00:00Z" }))).toBe(false);
   });
 });
 
 /**
  * The rule exists once. These two screens must not grow their own copy back:
- * when they disagreed, a tenant could get a working sidebar around a locked
- * screen. Both files are asserted to call isLockedOut and to contain no
- * hand-rolled status comparison.
+ * when they disagreed, a tenant could get a working header around a locked
+ * screen.
  */
 describe("the lockout rule is not copy-pasted back into the UI", () => {
   const files = [
@@ -207,4 +225,47 @@ describe("the lockout rule is not copy-pasted back into the UI", () => {
       expect(src).not.toMatch(/subscription_status\s*===\s*['"]deactivated['"]/);
     });
   }
+});
+
+/**
+ * The customer's button must not be able to write the column directly, and the
+ * route that does write it must identify the caller before reaching for the
+ * service key. Asserted against the source because the ORDER is the whole
+ * protection and nothing else can check it.
+ */
+describe("the extend route earns the account id before it uses the service key", () => {
+  const src = readFileSync(
+    join(process.cwd(), "src", "app", "api", "account", "extend", "route.ts"),
+    "utf8",
+  ).replace(/\r\n/g, "\n");
+
+  it("identifies the caller on their own session first", () => {
+    expect(src.indexOf("requireRole(")).toBeGreaterThan(-1);
+    expect(src.indexOf("requireRole(")).toBeLessThan(src.indexOf("serviceClient()"));
+  });
+
+  it("scopes every read and write to the account that session proved", () => {
+    // Never an account id out of the request body.
+    expect(src).not.toMatch(/body\.accountId/);
+    expect(src).toContain("ctx.accountId");
+  });
+
+  it("requires an admin, not just any signed-in user", () => {
+    expect(src).toContain('requireRole("admin")');
+  });
+
+  it("writes the extension record BEFORE granting the time", () => {
+    // The record's unique index is what enforces once-per-period. Granting
+    // first would hand out the time and then discover it was not allowed.
+    const insert = src.indexOf('from("subscription_extensions")');
+    const grant = src.indexOf('.update({ extended_until');
+    expect(insert).toBeGreaterThan(-1);
+    expect(grant).toBeGreaterThan(-1);
+    expect(insert).toBeLessThan(grant);
+  });
+
+  it("answers a second press with the once-per-period message, not a crash", () => {
+    expect(src).toContain('"23505"');
+    expect(src).toContain("already used your temporary extension");
+  });
 });

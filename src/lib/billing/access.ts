@@ -7,133 +7,128 @@
 //   const isTimeExpired = expiryDate ? expiryDate < now : false;
 //   const isExpired = status === 'expired' || status === 'deactivated' || isTimeExpired;
 //
-// Two copies of an access rule is one copy too many — the day they disagree,
-// a tenant sees a working sidebar wrapped around a locked screen, or worse.
-// Adding the grace period gave a reason to collapse them into one function,
-// which is now the only place the rule exists.
+// Two copies of an access rule is one copy too many — the day they disagree, a
+// tenant sees a working header wrapped around a locked screen, or worse. There
+// is now one function, and a test asserts both screens call it.
 //
-// ── The grace period (founder's rule, 2026-12-23) ──
+// ── Extra time, and the shape the founder chose (2026-12-23) ──
 //
-// An account that is **Active** — a paying customer — keeps working for 7 days
-// after its subscription date passes. A **trial** gets nothing: a trial that
-// has run out has run out, and the whole point of the trial is that it ends.
+// An earlier version of this file gave every paying account an automatic,
+// invisible 7-day grace. The founder rejected it: he wants the customer to ASK.
+// An expired account sees the locked screen, presses EXTEND TEMPORARY, confirms
+// their company name, phone and email, and gets 7 more days — once.
 //
-// 7 days is policy and lives HERE, in code, not in the database. The
-// `accounts.grace_days` column is an OVERRIDE: NULL means "the standard", so
-// every account follows the policy by default and changing the policy later is
-// a one-line edit rather than an UPDATE across the whole book. 0 means this
-// particular account gets no grace at all.
+// So extra time now arrives two ways, and both land on `accounts.extended_until`:
 //
-// ── The interaction that is easy to get wrong ──
+//   the customer asks   POST /api/account/extend, once per subscription period
+//   OZZO grants it      the superadmin company screen, any number of times
 //
-// Grace is only visible while the status is still `active`. Once the nightly
-// job flips an account to `expired`, the STATUS locks it out and the dates stop
-// mattering. So the job must not flip until the grace has run out — otherwise
-// the flip itself would cancel the grace it was supposed to honour. That is why
-// `lib/billing/expiry.ts` asks THIS module for the date, rather than comparing
-// against `subscription_expires_at` itself.
+// `extended_until` is a DATE, not a day count, and it is deliberately NOT
+// `subscription_expires_at`:
+//
+//   * the status and the expiry keep telling the truth. The account IS expired
+//     and has NOT paid; /admin/billing still counts it as expired, which is
+//     what the founder needs to see.
+//   * the nightly expiry job needs no special case. It moves a lapsed account
+//     to `expired` exactly as before, and the extension outlives that, because
+//     an extension overrides the status rather than hiding behind it.
+//   * when the 7 days run out the account simply locks again. Nothing has to
+//     be undone, and no column has to be put back to a value we remembered.
 // ============================================================
 
-/** The standard grace for a paying customer whose date has passed. */
-export const DEFAULT_PAID_GRACE_DAYS = 7;
+/** How many days one self-service EXTEND TEMPORARY press buys. */
+export const SELF_EXTEND_DAYS = 7;
 
 /**
- * The ceiling, matching the CHECK constraint in
- * 20261223120000_subscription_grace_period.sql. A grace measured in months is
- * a free account; a typo of 700 for 7 must not become one quietly.
+ * How many times a customer may extend themselves per subscription period.
+ *
+ * One. Without this the button is not a grace period, it is a free product:
+ * anybody could press it every seven days forever. "Per period" means the
+ * count resets when the expiry date itself moves, which only happens when
+ * OZZO renews them — so a customer who has actually paid may ask again later.
  */
-export const MAX_GRACE_DAYS = 90;
-
-/**
- * Grace is for PAID accounts only, so it hangs off exactly one status.
- * `trialing` is excluded on purpose and by instruction.
- */
-const GRACE_STATUSES: readonly string[] = ["active"];
+export const SELF_EXTEND_LIMIT = 1;
 
 /** Statuses that lock a tenant out on their own, whatever the dates say. */
 const BLOCKING_STATUSES: readonly string[] = ["expired", "deactivated"];
 
-const DAY_MS = 86_400_000;
+/**
+ * A deactivated account is NOT extendable, by the customer or by the button.
+ * Expiring is something that happens to a customer; being deactivated is
+ * something OZZO did to them, and a self-service button must not undo it.
+ */
+const EXTENDABLE_STATUSES: readonly string[] = ["active", "expired", "trialing"];
+
+export const DAY_MS = 86_400_000;
 
 /** Just enough of an `accounts` row to decide access. */
 export interface AccountAccessState {
   subscription_status: string | null;
   subscription_expires_at: string | null;
   /**
-   * `accounts.grace_days`. Optional because the column arrives when the
-   * founder pastes the migration, which is after the deploy — until then every
-   * account reads as `undefined` and gets the standard 7, which is both the
-   * intended behaviour and the lenient direction.
+   * `accounts.extended_until` — temporary access granted past the expiry, by
+   * the customer's own request or by OZZO. Optional because the column arrives
+   * when the founder pastes the migration, which is after the deploy; until
+   * then nobody has an extension and every account behaves exactly as it did
+   * before this feature existed.
    */
-  grace_days?: number | null;
+  extended_until?: string | null;
   deleted_at?: string | null;
 }
 
-/**
- * How many days past the expiry date this account keeps working.
- *
- * Anything unreadable falls back to the standard rather than to zero: a bad
- * value in one column must not lock a paying customer out early.
- */
-export function graceDaysFor(account: AccountAccessState): number {
-  if (!GRACE_STATUSES.includes(account.subscription_status ?? "")) return 0;
-
-  const raw = account.grace_days;
-  if (raw === null || raw === undefined) return DEFAULT_PAID_GRACE_DAYS;
-
-  const n = Number(raw);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-    return DEFAULT_PAID_GRACE_DAYS;
-  }
-
-  return Math.min(n, MAX_GRACE_DAYS);
-}
-
-/**
- * The instant access actually stops: the expiry date plus any grace.
- *
- * `null` means there is nothing to stop — no expiry date was ever set, which
- * the superadmin screen promises means "no expiry".
- */
-export function lockoutAt(account: AccountAccessState): Date | null {
-  if (!account.subscription_expires_at) return null;
-
-  const at = Date.parse(account.subscription_expires_at);
+/** A date column parsed, or null if absent or unreadable. */
+function parseDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const t = Date.parse(value);
   // A date we cannot read is treated as no date at all. Refusing to act on a
   // value we do not understand is the safe direction when the alternative is
-  // shutting a customer out over a typo.
-  if (Number.isNaN(at)) return null;
-
-  return new Date(at + graceDaysFor(account) * DAY_MS);
+  // shutting a paying customer out over a typo.
+  return Number.isNaN(t) ? null : new Date(t);
 }
 
-export interface GraceState {
-  /** Days of grace this account is entitled to. 0 for trials. */
-  days: number;
-  /** Past its date, but still inside the grace window. */
-  inGrace: boolean;
-  /** When the grace runs out. Null when there is no date or no grace. */
+/** Is this account's temporary extension still running? */
+export function hasLiveExtension(account: AccountAccessState, now: Date): boolean {
+  const until = parseDate(account.extended_until);
+  return !!until && until.getTime() > now.getTime();
+}
+
+/**
+ * The instant access stops, extension included. `null` means nothing stops it:
+ * no expiry date was ever set, which the superadmin screen promises means "no
+ * expiry".
+ *
+ * Note an extension can only ever move this LATER. An `extended_until` in the
+ * past is spent, not a shortening — which matters, because every expired
+ * account keeps its old extension date forever.
+ */
+export function lockoutAt(account: AccountAccessState): Date | null {
+  const expires = parseDate(account.subscription_expires_at);
+  const until = parseDate(account.extended_until);
+
+  if (!expires) return null;
+  if (!until) return expires;
+
+  return until.getTime() > expires.getTime() ? until : expires;
+}
+
+export interface ExtensionState {
+  /** Past its date or status, but let in by a live extension. */
+  active: boolean;
+  /** When the extension runs out. Null when there is no extension. */
   endsAt: Date | null;
-  /** Whole days of grace remaining, rounded up. Null when not in grace. */
+  /** Whole days remaining, rounded up. Null when no extension is running. */
   daysLeft: number | null;
 }
 
-/** The grace window as a screen needs to describe it. */
-export function graceState(account: AccountAccessState, now: Date): GraceState {
-  const days = graceDaysFor(account);
-  const endsAt = lockoutAt(account);
-  const expiresAt = account.subscription_expires_at
-    ? Date.parse(account.subscription_expires_at)
-    : NaN;
-
-  const past = !Number.isNaN(expiresAt) && expiresAt < now.getTime();
-  const inGrace = days > 0 && past && !!endsAt && endsAt.getTime() >= now.getTime();
+/** The extension as a screen needs to describe it. */
+export function extensionState(account: AccountAccessState, now: Date): ExtensionState {
+  const endsAt = parseDate(account.extended_until);
+  const active = !!endsAt && endsAt.getTime() > now.getTime();
 
   return {
-    days,
-    inGrace,
-    endsAt: days > 0 ? endsAt : null,
-    daysLeft: inGrace && endsAt
+    active,
+    endsAt,
+    daysLeft: active && endsAt
       ? Math.max(0, Math.ceil((endsAt.getTime() - now.getTime()) / DAY_MS))
       : null,
   };
@@ -143,15 +138,57 @@ export function graceState(account: AccountAccessState, now: Date): GraceState {
  * Should the app turn this account away?
  *
  * The single rule. `dashboard-shell.tsx` and `header.tsx` both call it, and
- * `lib/billing/expiry.ts` is pinned to the same date, so the nightly job can
- * never mark an account expired while the app would still let it in.
+ * `lib/billing/expiry.ts` is pinned to the same decision, so the nightly job
+ * can never mark an account expired while the app would still let it in.
  */
-export function isLockedOut(account: AccountAccessState | null | undefined, now: Date): boolean {
+export function isLockedOut(
+  account: AccountAccessState | null | undefined,
+  now: Date,
+): boolean {
   if (!account) return false;
+
+  // Checked FIRST, and this is the whole design: a live extension lets the
+  // tenant in even though the status still reads `expired`. The status is not
+  // rewritten when somebody is given more time, so nothing has to be put back
+  // when the extension runs out — and the founder's own figures keep counting
+  // the account as the unpaid one it is.
+  if (hasLiveExtension(account, now)) {
+    // Except deactivated. That was a decision, not a lapse, and an extension
+    // must not quietly reverse it.
+    if (account.subscription_status === "deactivated") return true;
+    return false;
+  }
 
   if (BLOCKING_STATUSES.includes(account.subscription_status ?? "")) return true;
 
   const stops = lockoutAt(account);
   // `<` and not `<=`, matching the comparison the shell has always used.
   return stops ? stops.getTime() < now.getTime() : false;
+}
+
+/**
+ * May this account be given more time at all?
+ *
+ * Shared by the customer's button and by OZZO's own screen, so the one
+ * exclusion that matters — a deactivated account — cannot be enforced in one
+ * place and forgotten in the other.
+ */
+export function isExtendable(account: AccountAccessState): boolean {
+  if (account.deleted_at) return false;
+  return EXTENDABLE_STATUSES.includes(account.subscription_status ?? "");
+}
+
+/**
+ * Where a fresh extension should end.
+ *
+ * Counted from NOW, not from the expiry date: the customer pressing the button
+ * is already locked out, possibly weeks after their date, and "7 days from your
+ * expiry" would hand them an extension that ran out before they asked.
+ *
+ * It never shortens an extension that is already running longer.
+ */
+export function extensionEndsAt(account: AccountAccessState, now: Date, days = SELF_EXTEND_DAYS): Date {
+  const fresh = new Date(now.getTime() + days * DAY_MS);
+  const current = parseDate(account.extended_until);
+  return current && current.getTime() > fresh.getTime() ? current : fresh;
 }

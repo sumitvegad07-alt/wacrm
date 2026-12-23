@@ -30,7 +30,7 @@ import { matchesColumnFilters } from "@/lib/table/match-filters";
 import { PLAN_IDS, PLAN_LABEL } from "@/lib/plans/catalog";
 import { SUBSCRIPTION_STATUSES, SUBSCRIPTION_STATUS_LABEL } from "@/lib/admin/billing";
 import { describePeriod, formatDay } from "@/lib/admin/subscription-period";
-import { graceState } from "@/lib/billing/access";
+import { extensionState } from "@/lib/billing/access";
 
 interface CompanyRow {
   id: string;
@@ -43,8 +43,8 @@ interface CompanyRow {
   created_at: string | null;
   /** When the current period ends. What the lockout and the job both read. */
   subscription_expires_at: string | null;
-  /** Grace OVERRIDE. Null means the standard policy; see lib/billing/access.ts. */
-  grace_days: number | null;
+  /** Temporary extension past the expiry, if one is running. */
+  extended_until: string | null;
   owner_name: string | null;
   owner_email: string | null;
   /** Sign-up phone of the main admin. Was in the database but on no screen. */
@@ -232,19 +232,19 @@ export default function CompaniesListPage() {
         filterValue: (c) => c.subscription_expires_at,
         render: (c) => {
           const period = describePeriod(c.subscription_expires_at, now);
-          // Past the date but still working, because this is a paying customer
-          // inside their grace. Shown explicitly: without it the row would read
-          // "Ended 3 days ago" next to a status of Active and look like a bug.
-          const grace = graceState(c, now);
+          // Past the date but still working, on a temporary extension. Shown
+          // explicitly: without it the row would read "Ended 3 days ago" beside
+          // an account that can plainly still sign in, and look like a bug.
+          const extension = extensionState(c, now);
           return (
             <div className="leading-tight">
               <span className="text-foreground">
                 {formatDay(c.created_at)} → {period.endLabel ?? "no end"}
               </span>
               <br />
-              {grace.inGrace ? (
+              {extension.active ? (
                 <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                  In grace · {grace.daysLeft} {grace.daysLeft === 1 ? "day" : "days"} left
+                  Extended · {extension.daysLeft} {extension.daysLeft === 1 ? "day" : "days"} left
                 </span>
               ) : (
                 <span className={`text-xs ${TONE_CLASS[period.tone]}`}>{period.note}</span>

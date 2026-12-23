@@ -7,7 +7,7 @@ import {
   validateBillingChange,
   type AccountBillingState,
 } from "@/lib/admin/billing";
-import { DEFAULT_PAID_GRACE_DAYS, MAX_GRACE_DAYS } from "@/lib/billing/access";
+import { isExtendable, type AccountAccessState } from "@/lib/billing/access";
 import { ADDON_LINES } from "@/lib/plans/catalog";
 import {
   isCustomFeatureKey,
@@ -47,7 +47,17 @@ export async function GET(
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
     if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    return NextResponse.json({ account: data });
+    // What customers typed when they pressed EXTEND TEMPORARY. Tolerated as
+    // missing, like every other pre-paste read: an empty list is the truth on
+    // a database where the table does not exist yet.
+    const { data: extensions } = await serviceClient()
+      .from("subscription_extensions")
+      .select("id, company_name, contact_number, contact_email, requested_at, extended_until, source")
+      .eq("account_id", id)
+      .order("requested_at", { ascending: false })
+      .limit(20);
+
+    return NextResponse.json({ account: data, extensions: extensions ?? [] });
   } catch (err) {
     return toErrorResponse(err);
   }
@@ -125,59 +135,67 @@ export async function PATCH(
       ? ((cfRow as { custom_features?: string[] | null } | null)?.custom_features ?? [])
       : [];
 
-    // Grace period. A SEPARATE query for the same reason custom_features gets
-    // one: adding these to the select above would make this whole route answer
-    // "Account not found" — for every plan change, seat change and module
-    // toggle on every tenant — on any database where migration 20261223120000
-    // has not been pasted yet, and the founder pastes it after the deploy.
-    const { data: graceRow, error: graceErr } = await admin
+    // Temporary extension. A SEPARATE query for the same reason
+    // custom_features gets one: adding it to the select above would make this
+    // whole route answer "Account not found" — for every plan change, seat
+    // change and module toggle on every tenant — on any database where
+    // migration 20261223120000 has not been pasted yet, and the founder pastes
+    // it after the deploy.
+    const { data: extRow, error: extErr } = await admin
       .from("accounts")
-      .select("grace_days, grace_reason")
+      .select("extended_until")
       .eq("id", id)
       .maybeSingle();
-    const graceColumnsExist = !isUndefinedColumn(graceErr);
-    const curGrace = graceColumnsExist
-      ? ((graceRow as { grace_days?: number | null; grace_reason?: string | null } | null) ?? {})
-      : {};
+    const extensionColumnExists = !isUndefinedColumn(extErr);
+    const curExtendedUntil =
+      (extRow as { extended_until?: string | null } | null)?.extended_until ?? null;
 
-    if (body.graceDays !== undefined) {
-      const d = body.graceDays;
-      if (d !== null && (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > MAX_GRACE_DAYS)) {
+    if (body.extendedUntil !== undefined) {
+      const raw = body.extendedUntil;
+      if (raw !== null && typeof raw !== "string") {
         return NextResponse.json(
-          { error: `Grace days must be a whole number from 0 to ${MAX_GRACE_DAYS}, or blank for the standard ${DEFAULT_PAID_GRACE_DAYS}.` },
+          { error: "extendedUntil must be a date, or null to end the extension." },
           { status: 400 },
         );
       }
-      // A reason is required for an override and not for the standard. Checked
-      // HERE as well as in the browser: the screen is not the only caller a
-      // route can ever have, and the whole point of the reason is that the
-      // record is readable later.
-      const reason = typeof body.graceReason === "string" ? body.graceReason.trim() : "";
-      if (d !== null && reason.length < 5) {
-        return NextResponse.json(
-          { error: "Please give a reason for the grace period." },
-          { status: 400 },
-        );
+      // Normalised to the END of the chosen day: the screen sends a date, and
+      // "let them in until the 30th" plainly means through the 30th, not up to
+      // midnight as it begins.
+      let next: string | null = null;
+      if (typeof raw === "string" && raw.trim() !== "") {
+        const t = Date.parse(`${raw.substring(0, 10)}T23:59:59`);
+        if (Number.isNaN(t)) {
+          return NextResponse.json({ error: "That extension date is not valid." }, { status: 400 });
+        }
+        next = new Date(t).toISOString();
       }
-      if (!graceColumnsExist && d !== null) {
+
+      if (!extensionColumnExists && next !== null) {
         return NextResponse.json(
           {
             error:
-              "The grace period is not set up in the database yet. Paste RUN-THIS-SQL-grace-period.md into the Supabase SQL Editor and run it, then try again.",
+              "Temporary extension is not set up in the database yet. Paste docs/RUN-THIS-SQL-temporary-extension.md into the Supabase SQL Editor and run it, then try again.",
           },
           { status: 400 },
         );
       }
-      if (graceColumnsExist) {
-        const newReason = d === null ? null : reason;
-        if ((curGrace.grace_days ?? null) !== d) patch.grace_days = d;
-        if ((curGrace.grace_reason ?? null) !== newReason) patch.grace_reason = newReason;
-        // Stamped only when the allowance itself moves, so re-saving the page
-        // does not keep rewriting "who changed it" with no change behind it.
-        if (patch.grace_days !== undefined) {
-          patch.grace_set_at = d === null ? null : new Date().toISOString();
-          patch.grace_set_by = d === null ? null : (ctx.userId ?? null);
-        }
+
+      // A deactivated account is not extendable, here or from the customer's
+      // own button — the same function says so in both places, so the rule
+      // cannot be enforced on one path and forgotten on the other.
+      const after: AccountAccessState = {
+        subscription_status: (patch.subscription_status ?? current.subscription_status) as string | null,
+        subscription_expires_at: null,
+      };
+      if (next !== null && !isExtendable(after)) {
+        return NextResponse.json(
+          { error: "A deactivated account cannot be given a temporary extension. Set it to Active or Expired first." },
+          { status: 400 },
+        );
+      }
+
+      if (extensionColumnExists && next !== curExtendedUntil) {
+        patch.extended_until = next;
       }
     }
 
@@ -346,6 +364,27 @@ export async function PATCH(
     const before: Record<string, unknown> = {};
     for (const key of Object.keys(patch)) {
       before[key] = (current as Record<string, unknown>)[key];
+    }
+
+    // An extension OZZO grants is logged beside the ones customers asked for,
+    // so the company screen shows one list and not two half-stories. Failure
+    // here must not fail the save: the extension itself is already written and
+    // is what the customer needs.
+    if (patch.extended_until) {
+      await admin
+        .from("subscription_extensions")
+        .insert({
+          account_id: id,
+          company_name: (current as { name?: string }).name ?? "",
+          contact_number: "-",
+          contact_email: "-",
+          requested_by: ctx.userId,
+          expires_before: (current as { subscription_expires_at?: string | null }).subscription_expires_at ?? null,
+          status_before: (current as { subscription_status?: string | null }).subscription_status ?? null,
+          extended_until: patch.extended_until,
+          source: "ozzo",
+        })
+        .then(undefined, () => undefined);
     }
 
     await recordAdminAccess(admin, ctx, {

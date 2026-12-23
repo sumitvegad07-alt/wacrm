@@ -36,19 +36,19 @@
 // paid account out on the date, and leaving those reading "Active" would keep
 // the list lying about exactly the customers who matter most.
 //
-// ── The GRACE PERIOD, and the mistake this file must not make ──
+// ── TEMPORARY EXTENSIONS, and why this job needs no special case ──
 //
-// A paying customer (status Active) gets 7 days past their date before access
-// stops. Grace is only visible while the status is still `active`: the moment
-// this job writes `expired`, the STATUS locks them out and the dates stop
-// being consulted at all.
+// An expired customer can press EXTEND TEMPORARY and get 7 more days. That
+// extension lives in `accounts.extended_until` and OVERRIDES the status rather
+// than hiding behind it, so this job can keep doing exactly what it did: move
+// a lapsed account to `expired` and nothing else. The extended customer is
+// still let in, by isLockedOut(), while their status correctly reads expired.
 //
-// So flipping an account on its expiry date would CANCEL the grace it was
-// meant to honour — the customer would be shut out on day 1 of a 7-day
-// window, by the very job that is supposed to change nothing. That is why the
-// date compared below is `lockoutAt()` from lib/billing/access.ts and not
-// `subscription_expires_at`. The two are the same thing for a trial, and a
-// week apart for a paying customer.
+// The one thing that must stay true is that this job never marks an account
+// expired while the app would still let it in — otherwise the list it exists to
+// correct would start lying in the other direction. The date compared below is
+// therefore `lockoutAt()` from lib/billing/access.ts, which honours a live
+// extension, and never `subscription_expires_at` on its own.
 // ============================================================
 
 import type { SubscriptionStatus } from "@/lib/admin/billing";
@@ -65,13 +65,13 @@ export interface ExpiryCandidate {
   name?: string | null;
   subscription_status: string | null;
   subscription_expires_at: string | null;
-  /** The grace override. Absent until the migration is pasted; see access.ts. */
-  grace_days?: number | null;
+  /** A temporary extension. Absent until the migration is pasted; see access.ts. */
+  extended_until?: string | null;
   deleted_at?: string | null;
 }
 
 /**
- * Has this account's paid or trial period run out, grace included?
+ * Has this account's paid or trial period run out, extension included?
  *
  * The date is `lockoutAt()`, the same instant the app itself stops letting the
  * tenant in, so this job marks precisely the accounts already being turned

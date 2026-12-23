@@ -26,12 +26,7 @@ import {
   locksTenantOut,
   type ModuleKey,
 } from "@/lib/admin/billing";
-import {
-  DEFAULT_PAID_GRACE_DAYS,
-  graceDaysFor,
-  lockoutAt,
-  type AccountAccessState,
-} from "@/lib/billing/access";
+import { SELF_EXTEND_DAYS, extensionState } from "@/lib/billing/access";
 import { formatDay } from "@/lib/admin/subscription-period";
 import {
   CUSTOM_FEATURES,
@@ -73,6 +68,17 @@ interface Member {
   account_role: string;
 }
 
+/** One row of `subscription_extensions` — what somebody typed when they asked. */
+interface ExtensionRow {
+  id: string;
+  company_name: string;
+  contact_number: string;
+  contact_email: string;
+  requested_at: string;
+  extended_until: string;
+  source: string;
+}
+
 export default function CompanyDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -98,12 +104,12 @@ export default function CompanyDetailPage() {
   const [portalSeats, setPortalSeats] = useState<string>("0");
   const [customFeatures, setCustomFeatures] = useState<string[]>([]);
   /**
-   * Grace period. Blank means "the standard 7 days" — the policy lives in
-   * code (DEFAULT_PAID_GRACE_DAYS), not per account, so most accounts are left
-   * blank and follow whatever the policy is at the time.
+   * Temporary extension. A date, not a day count — see lib/billing/access.ts
+   * for why the status and expiry are deliberately left alone.
    */
-  const [graceDays, setGraceDays] = useState<string>("");
-  const [graceReason, setGraceReason] = useState("");
+  const [extendedUntil, setExtendedUntil] = useState<string>("");
+  /** What the customer typed when they pressed EXTEND TEMPORARY, newest first. */
+  const [extensions, setExtensions] = useState<ExtensionRow[]>([]);
   const [modules, setModules] = useState<Record<string, boolean>>({});
   const [timeline, setTimeline] = useState<
     { occurred_at: string; category: string; summary: string }[]
@@ -129,8 +135,7 @@ export default function CompanyDetailPage() {
     setDmsEnabled(Array.isArray(c.addon_lines) && c.addon_lines.includes("dms"));
     setPortalSeats(String(c.portal_seats_limit ?? 0));
     setCustomFeatures(Array.isArray(c.custom_features) ? [...c.custom_features] : []);
-    setGraceDays(c.grace_days === null || c.grace_days === undefined ? "" : String(c.grace_days));
-    setGraceReason(c.grace_reason ?? "");
+    setExtendedUntil(c.extended_until ? String(c.extended_until).substring(0, 10) : "");
   };
 
   useEffect(() => {
@@ -151,6 +156,11 @@ export default function CompanyDetailPage() {
 
       const company = (companyRes as { account?: Record<string, unknown> | null }).account;
       if (company) applyAccount(company as any);
+      // The extension requests ride along on the same account route, so there
+      // is no extra round trip and no second place that can 404.
+      setExtensions(
+        ((companyRes as { extensions?: ExtensionRow[] }).extensions ?? []),
+      );
       // The route orders by email; this screen lists the full-access
       // people first, then everyone else alphabetically by role name.
       const memberRows = ((membersRes as { users?: Member[] }).users ?? []).slice();
@@ -192,26 +202,6 @@ export default function CompanyDetailPage() {
       return;
     }
 
-    // A grace override has to say why. The founder asked for a reason to be
-    // recorded, and an allowance that differs from the policy with nothing
-    // written beside it is unreadable six months later — including to him.
-    // The standard (blank) needs no reason: that IS the policy.
-    const graceText = graceDays.trim();
-    const graceNumber = Number(graceText);
-    const graceOverridden = graceText !== "";
-    if (graceOverridden && (!Number.isInteger(graceNumber) || graceNumber < 0 || graceNumber > 90)) {
-      setSaveMsg("Error: Grace days must be a whole number between 0 and 90, or blank for the standard. Nothing was saved.");
-      setTimeout(() => setSaveMsg(null), 10000);
-      setSaving(false);
-      return;
-    }
-    if (graceOverridden && graceReason.trim().length < 5) {
-      setSaveMsg("Error: Please write a reason for the grace period. Nothing was saved.");
-      setTimeout(() => setSaveMsg(null), 10000);
-      setSaving(false);
-      return;
-    }
-
     try {
       const send = (confirmRevokeLogins: boolean) =>
         fetch(`/api/admin/accounts/${id}`, {
@@ -226,10 +216,9 @@ export default function CompanyDetailPage() {
             addonLines: dmsEnabled ? ["dms"] : [],
             portalSeatsLimit: seatsValid ? seatsNumber : undefined,
             customFeatures,
-            // Blank clears the override and puts the account back on the
-            // standard policy, so null is sent deliberately, not skipped.
-            graceDays: graceOverridden ? graceNumber : null,
-            graceReason: graceOverridden ? graceReason.trim() : null,
+            // Blank clears the extension, so null is sent deliberately rather
+            // than skipped — clearing it is how OZZO ends extra time early.
+            extendedUntil: extendedUntil || null,
             ...(confirmRevokeLogins ? { confirmRevokeLogins: true } : {}),
           }),
         });
@@ -489,99 +478,87 @@ export default function CompanyDetailPage() {
           </p>
         </div>
 
-        {/* ── Grace period ──
-            The founder's rule, 2026-12-23: a PAYING customer (status Active)
-            keeps working for 7 days after their date; a trial gets none. The
-            7 is policy and lives in code, so this box is an OVERRIDE and blank
-            means "the standard" — leaving every account on the policy, which is
-            what makes changing the policy later a one-line edit.
+        {/* ── Temporary extension ──
+            The customer's own EXTEND TEMPORARY button writes this, once per
+            subscription period. OZZO can also set or clear it from here, any
+            number of times — which is what "contact us" on the locked screen
+            leads to.
 
-            It is shown for every account, including trials, on purpose: he has
-            to be able to see that a trial gets nothing without first having to
-            make it Active to find out. */}
+            A DATE, not a day count. The status and expiry are deliberately left
+            alone (see lib/billing/access.ts): the account IS expired and HAS
+            NOT paid, the billing figures keep saying so, and when the date
+            passes the account simply locks again with nothing to undo. */}
         <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 text-primary" />
-            <Label className="font-semibold">Grace period after expiry</Label>
+            <Label className="font-semibold">Temporary extension</Label>
           </div>
 
-          {status === "active" ? (
-            <p className="text-xs text-muted-foreground">
-              This is a paid account, so it keeps working for a while after the
-              expiry date above. Leave the box blank for the standard{" "}
-              <span className="font-semibold text-foreground">
-                {DEFAULT_PAID_GRACE_DAYS} days
-              </span>
-              .
-            </p>
-          ) : (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              {status === "trialing"
-                ? "This account is on a trial, so it gets NO grace period. Access stops on the expiry date. Set the status to Active first if this customer has paid."
-                : "A grace period only applies while the status is Active. This account is locked out by its status right now, whatever is set here."}
-            </p>
-          )}
+          {(() => {
+            const live = extensionState(
+              { subscription_status: status, subscription_expires_at: null, extended_until: extendedUntil ? new Date(`${extendedUntil}T23:59:59`).toISOString() : null },
+              new Date(),
+            );
+            return live.active ? (
+              <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                Running now — {live.daysLeft} {live.daysLeft === 1 ? "day" : "days"} left. This
+                account can sign in even though it is past its date.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                No extension running. Set a date here to let this account back in
+                without changing their subscription or their plan.
+              </p>
+            );
+          })()}
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-1">
-              <Label className="text-xs">Days</Label>
-              <Input
-                type="number"
-                min="0"
-                max="90"
-                value={graceDays}
-                onChange={(e) => setGraceDays(e.target.value)}
-                placeholder={`${DEFAULT_PAID_GRACE_DAYS} (standard)`}
-              />
-            </div>
-            <div className="space-y-1 sm:col-span-2">
-              <Label className="text-xs">
-                Reason {graceDays.trim() !== "" && <span className="text-destructive">*</span>}
-              </Label>
-              <Input
-                value={graceReason}
-                onChange={(e) => setGraceReason(e.target.value)}
-                placeholder="Why this account gets a different allowance"
-                disabled={graceDays.trim() === ""}
-              />
-            </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Let them in until</Label>
+            <Input
+              type="date"
+              value={extendedUntil}
+              onChange={(e) => setExtendedUntil(e.target.value)}
+            />
           </div>
-
-          {/* What the settings above actually mean for this customer, in a
-              sentence, computed by the SAME function the app locks on. A
-              number of days on its own does not tell him when somebody stops
-              being able to sign in. */}
-          {expiresAt ? (
-            <p className="text-xs text-muted-foreground">
-              {(() => {
-                const state: AccountAccessState = {
-                  subscription_status: status,
-                  subscription_expires_at: new Date(`${expiresAt}T00:00:00`).toISOString(),
-                  grace_days: graceDays.trim() === "" ? null : Number(graceDays),
-                };
-                const days = graceDaysFor(state);
-                const stops = lockoutAt(state);
-                if (locksTenantOut(status)) {
-                  return "Locked out now, by the status above.";
-                }
-                if (!stops) return null;
-                return days > 0
-                  ? `Expires ${formatDay(state.subscription_expires_at)}, then ${days} ${days === 1 ? "day" : "days"} of grace — access stops ${formatDay(stops.toISOString())}.`
-                  : `No grace: access stops on ${formatDay(state.subscription_expires_at)}.`;
-              })()}
-            </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              No expiry date is set, so nothing expires and the grace period never
-              comes into play.
-            </p>
-          )}
 
           <p className="text-xs text-muted-foreground">
-            Set <span className="font-semibold text-foreground">0</span> to switch
-            the grace period off for this customer. A reason is required whenever
-            you change it from the standard.
+            Clear the box to end the extension now. The customer&apos;s own{" "}
+            <span className="font-semibold text-foreground">Extend Temporary</span>{" "}
+            button gives them {SELF_EXTEND_DAYS} days and can only be used{" "}
+            <span className="font-semibold text-foreground">once</span> per
+            subscription period — it comes back when you move their expiry date.
           </p>
+
+          {/* What the customer typed when they asked. The founder's reason for
+              collecting it was to be able to ring them back, so it is shown
+              here rather than buried in an audit log. */}
+          {extensions.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-2">
+              <p className="text-xs font-semibold text-foreground">
+                Extension requests ({extensions.length})
+              </p>
+              {extensions.map((x) => (
+                <div key={x.id} className="rounded-md border border-border bg-background p-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">{x.company_name}</span>
+                    <span className="text-muted-foreground">
+                      {x.source === "self" ? "Asked by customer" : "Granted by OZZO"} ·{" "}
+                      {formatDay(x.requested_at)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                    <a href={`tel:${x.contact_number}`} className="inline-flex items-center gap-1 hover:text-primary hover:underline">
+                      <Phone className="size-3" /> {x.contact_number}
+                    </a>
+                    <a href={`mailto:${x.contact_email}`} className="inline-flex items-center gap-1 hover:text-primary hover:underline">
+                      <Mail className="size-3" /> {x.contact_email}
+                    </a>
+                    <span>Extended to {formatDay(x.extended_until)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">
