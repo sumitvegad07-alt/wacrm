@@ -180,3 +180,91 @@ SELECT qa('S18 period bounds work with no anchor, using the account timezone',
 -- An unknown period type must be refused, not silently return no rows.
 SELECT qa_refused('S19 an unknown period type is refused', format(
   'SELECT * FROM target_period_bounds(%L, ''fortnight'')', :ACCT));
+
+-- ── S20-S24: the REPORT, not just the number ───────────────────────────────
+-- Everything above tests target_achieved() and the measure guard. None of it
+-- calls execute_report for p_module = 'target', and that gap is exactly what
+-- shipped broken on 22 December 2026: the engine was taught the module's base
+-- table and not its registry list, so /reports/targets said "No records found"
+-- while Target Management listed the same targets on the next screen along.
+--
+-- A unit test could not have caught it. The engine's live body is not in any
+-- repo file -- five modules splice themselves into it -- so the only honest
+-- check is to read the function out of the running database and run it.
+
+-- S20 is the direct regression test, phrased as the invariant rather than as
+-- the one missing line: EVERY branch of the module switch must set BOTH
+-- variables. Setting only v_base_table makes the engine read the right table
+-- and then find no columns for it, because dimensions, measures, filters and
+-- joins are each looked up with `module_name = ANY(v_registry_modules)`.
+-- Counting the two assignments catches the sixth module to be spliced in as
+-- well as the fifth.
+SELECT qa('S20 every module branch sets BOTH v_base_table and v_registry_modules',
+  (SELECT (length(def) - length(replace(def, 'v_base_table := ', '')))
+          / length('v_base_table := ')
+       = (length(def) - length(replace(def, 'v_registry_modules := ', '')))
+          / length('v_registry_modules := ')
+     FROM (SELECT pg_get_functiondef(p.oid) AS def
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.proname = 'execute_report'
+            ORDER BY p.pronargs DESC LIMIT 1) f));
+
+SELECT qa('S20b the engine resolves the target registry by name',
+  (SELECT position('v_registry_modules := ARRAY[''target'']' in pg_get_functiondef(p.oid)) > 0
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'execute_report'
+    ORDER BY p.pronargs DESC LIMIT 1));
+
+INSERT INTO targets(account_id, report_module, measure_key, label, employee_id,
+                    period_type, period_start, period_end, target_value)
+VALUES (:ACCT, 'order', 'order_count', 'Report shape', :REP, 'month',
+        DATE '2026-05-01', DATE '2026-05-31', 12);
+
+-- S21: the failure as the user met it. record_count is the engine's fallback
+-- when NOTHING resolved: it is the right number of rows under a column the
+-- report never asked for and cannot render, which is why the screen was empty
+-- with no error anywhere.
+SELECT qa('S21 the target report returns its columns, not the record_count fallback',
+  (SELECT r->0 ? 'employee' AND r->0 ? 'target_value' AND NOT (r->0 ? 'record_count')
+     FROM (SELECT execute_report(:ACCT, 'target',
+                                 ARRAY['employee'], ARRAY['target_value']) AS r) q));
+
+-- S22 is the half that would have outlived the empty screen. The filter loop
+-- is the same loop, so with no registry list no filter was applied either: the
+-- moment the columns resolved, the report would have printed EVERY target the
+-- account has ever set under whatever period the user picked. A report that
+-- shows nothing is noticed; one that quietly shows the wrong year's targets is
+-- believed.
+SELECT qa('S22 date_range excludes a target whose period falls outside it',
+  (SELECT jsonb_array_length(execute_report(:ACCT, 'target',
+            ARRAY['employee'], ARRAY['target_value'],
+            jsonb_build_object('date_range',
+              jsonb_build_object('start_date', '2026-05-01', 'end_date', '2026-05-31')))) = 1)
+  AND
+  (SELECT jsonb_array_length(execute_report(:ACCT, 'target',
+            ARRAY['employee'], ARRAY['target_value'],
+            jsonb_build_object('date_range',
+              jsonb_build_object('start_date', '2020-01-01', 'end_date', '2020-01-31')))) = 0));
+
+SELECT qa('S23 period_type filters the target report',
+  (SELECT jsonb_array_length(execute_report(:ACCT, 'target',
+            ARRAY['employee'], ARRAY['target_value'],
+            jsonb_build_object('period_type', 'year'))) = 0));
+
+-- S24: one tenant's targets must never appear in another's report. The engine
+-- appends `base.account_id = $1` for every module, but `targets` is new and
+-- the clause is added from the module switch's neighbourhood, so this asserts
+-- it rather than assuming it.
+INSERT INTO targets(account_id, report_module, measure_key, label, employee_id,
+                    period_type, period_start, period_end, target_value)
+VALUES (:ACCTB, 'order', 'order_count', 'Other tenant', :ADMINB, 'month',
+        DATE '2026-05-01', DATE '2026-05-31', 99);
+
+SELECT qa('S24 the target report never shows another tenant''s targets',
+  (SELECT count(*) = 0
+     FROM jsonb_array_elements(
+            execute_report(:ACCT, 'target', ARRAY['target'], ARRAY['target_value'])) e
+    WHERE e->>'target' = 'Other tenant'));
+
+DELETE FROM target_achievements WHERE account_id IN (:ACCT, :ACCTB);
+DELETE FROM targets WHERE account_id IN (:ACCT, :ACCTB);

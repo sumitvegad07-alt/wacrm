@@ -45,6 +45,7 @@ import {
   targetTypeFor,
   type TargetType,
 } from "@/lib/targets/catalog";
+import { localDateKey, periodLabel } from "@/lib/targets/today";
 
 export interface TargetFormProps {
   open: boolean;
@@ -110,8 +111,12 @@ export function TargetForm({
   const [narrowOptions, setNarrowOptions] = useState<NarrowOption[]>([]);
   const [narrowLoading, setNarrowLoading] = useState(false);
   const [periodType, setPeriodType] = useState<PeriodType>("month");
-  const [anchor, setAnchor] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  // The browser's own date, never toISOString(): that is UTC, so before 05:30
+  // IST it seeds YESTERDAY and an admin setting a target just after midnight
+  // on the 1st files it against the previous month. See lib/targets/today.ts.
+  const [anchor, setAnchor] = useState<string>(() => localDateKey());
   const [bounds, setBounds] = useState<{ start: string; end: string } | null>(null);
+  const [boundsFailed, setBoundsFailed] = useState(false);
   const [value, setValue] = useState("");
   const [notes, setNotes] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -154,15 +159,23 @@ export function TargetForm({
     setTypeId("order_amount");
     setNarrowValue("");
     setPeriodType("month");
-    setAnchor(new Date().toISOString().slice(0, 10));
+    setAnchor(localDateKey());
     setValue("");
     setNotes("");
   }, [open, editing, duplicateFrom]);
 
   // The exact window, from the database, in the account's timezone.
+  //
+  // Save is disabled without a window, and rightly so: a target with no period
+  // measures nothing. But waiting and failing must not read the same. With one
+  // message for both, a failed RPC left "Working out the exact dates…" on
+  // screen for ever while Save stayed greyed out and explained nothing — the
+  // admin clicks, nothing happens, and there is no way to find out why.
   useEffect(() => {
     if (!open || !accountId || editing) return;
     let cancelled = false;
+    setBoundsFailed(false);
+    setBounds(null);
     void (async () => {
       const { data, error } = await supabase.rpc("target_period_bounds", {
         p_account_id: accountId,
@@ -173,9 +186,11 @@ export function TargetForm({
       const row = Array.isArray(data) ? data[0] : null;
       if (error || !row) {
         setBounds(null);
+        setBoundsFailed(true);
         return;
       }
       setBounds({ start: row.period_start as string, end: row.period_end as string });
+      setBoundsFailed(false);
     })();
     return () => {
       cancelled = true;
@@ -472,10 +487,18 @@ export function TargetForm({
                   value={anchor}
                   onChange={(e) => setAnchor(e.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p
+                  className={
+                    boundsFailed
+                      ? "text-xs font-medium text-destructive"
+                      : "text-xs text-muted-foreground"
+                  }
+                >
                   {bounds
-                    ? `Covers ${bounds.start} to ${bounds.end}`
-                    : "Working out the exact dates…"}
+                    ? `Covers ${periodLabel(bounds.start, bounds.end)}`
+                    : boundsFailed
+                      ? "Could not work out the exact dates. Check your connection and pick the date again \u2014 the target cannot be saved until this shows a period."
+                      : "Working out the exact dates\u2026"}
                 </p>
               </div>
             </FormGrid>

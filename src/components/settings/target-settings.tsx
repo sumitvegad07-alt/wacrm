@@ -31,6 +31,7 @@ import {
   type TargetRow,
 } from "@/lib/targets/achievement";
 import { targetTypeById } from "@/lib/targets/catalog";
+import { periodLabel } from "@/lib/targets/today";
 
 interface Row extends TargetRow {
   notes: string | null;
@@ -166,7 +167,7 @@ export function TargetSettings() {
   const remove = async (r: Row) => {
     const ok = await confirm({
       title: "Delete this target?",
-      description: `${r.label} for ${nameFor.get(r.employee_id) ?? "this employee"}, ${r.period_start} to ${r.period_end}. The progress recorded against it goes too. Orders and visits are untouched.`,
+      description: `${r.label} for ${nameFor.get(r.employee_id) ?? "this employee"}, ${periodLabel(r.period_start, r.period_end)}. The progress recorded against it goes too. Orders and visits are untouched.`,
       confirmLabel: "Delete",
     });
     if (!ok) return;
@@ -207,7 +208,9 @@ export function TargetSettings() {
           </Select>
           <p className="text-sm text-muted-foreground">
             {loading ? "Loading…" : `${rows.length} ${rows.length === 1 ? "target" : "targets"}`}
-            {progressLoading && !loading ? " · reading progress…" : ""}
+            {/* Not with nothing to read: "0 targets · reading progress…" says
+                work is being done on an empty list. */}
+            {progressLoading && !loading && rows.length > 0 ? " · reading progress…" : ""}
           </p>
         </div>
         <Button
@@ -255,7 +258,7 @@ export function TargetSettings() {
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-sm text-muted-foreground">
-                    {r.period_start} to {r.period_end}
+                    {periodLabel(r.period_start, r.period_end)}
                     {r.notes ? ` · ${r.notes}` : ""}
                   </p>
                   {a?.failed ? (
@@ -263,10 +266,20 @@ export function TargetSettings() {
                     // "they sold nothing" and never investigates -- which is
                     // exactly how a query failing with HTTP 400 on every call
                     // stayed invisible for four days.
-                    <p className="mt-1.5 text-xs text-amber-600">
-                      Could not read progress for this target. The figure below is not zero sales —
-                      it could not be measured.
-                    </p>
+                    // The bar and the figures are deliberately NOT drawn, so
+                    // this must not point at "the figure below" — there is
+                    // none. It must also still say what the target was: with
+                    // both gone the row showed a name, a date and an apology,
+                    // and the admin could not even see the number they set.
+                    <div className="mt-1.5">
+                      <p className="text-xs text-amber-600">
+                        Could not read what has been done against this target. That is not zero
+                        sales — it could not be measured. Reload the page to try again.
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Not measured of {fmt(r.target_value, unit)}
+                      </p>
+                    </div>
                   ) : a ? (
                     <div className="mt-1.5 flex items-center gap-2">
                       <div className="h-1.5 w-32 overflow-hidden rounded-full bg-muted">

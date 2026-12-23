@@ -140,11 +140,20 @@ begin
     raise exception 'execute_report module switch has drifted; refusing to patch blindly';
   end if;
 
+  -- BOTH lines, always. v_base_table alone makes the engine read the right
+  -- table and then find no columns for it: every dimension, measure, filter
+  -- and join is looked up with `module_name = ANY(v_registry_modules)`, so an
+  -- unset v_registry_modules matches nothing, the select list comes back
+  -- empty, and the engine falls back to COUNT(*) AS record_count. The report
+  -- then shows "No records found" while the filters are silently ignored —
+  -- which is what shipped on 22 December 2026 and is fixed by
+  -- 20261223120000_target_report_registry_modules.sql.
   v_new := $repl$  -- Target vs Achievement. Base table is `targets`; the achieved figure
   -- comes from target_achieved(), which re-enters this same function with the
   -- target's own module and measure, so there is one definition of the number.
   ELSIF p_module = 'target' THEN
     v_base_table := 'targets';
+    v_registry_modules := ARRAY['target'];
 $repl$ || v_anchor;
 
   execute replace(v_def, v_anchor, v_new);

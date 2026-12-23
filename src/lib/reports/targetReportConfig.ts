@@ -39,10 +39,15 @@ export const targetReportConfig: ReportDefinition = {
 
   measures: [
     { key: 'target_value', label: 'Target', type: 'number' },
-    { key: 'achieved_value', label: 'Achieved', type: 'number' },
+    // nullMeansUnmeasured on BOTH achievement measures. The SQL behind them
+    // propagates NULL deliberately -- target_achieved() answers NULL when the
+    // nested report could not run, which is a different answer from zero --
+    // and without this flag the KPI card printed a bold 0 for it, which is
+    // the exact failure the SQL was written to expose.
+    { key: 'achieved_value', label: 'Achieved', type: 'number', nullMeansUnmeasured: true },
     // percent measures are non-additive automatically, so the table footer
     // will not try to add 62% to 140%.
-    { key: 'achievement_pct', label: 'Achievement %', type: 'percent' },
+    { key: 'achievement_pct', label: 'Achievement %', type: 'percent', nullMeansUnmeasured: true },
     { key: 'target_count', label: '# Targets', type: 'number' },
     { key: 'achieved_count', label: '# Achieved', type: 'number' },
   ],

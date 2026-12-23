@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   achievementPct,
   firstNumeric,
+  fetchAchievements,
   targetFilterPayload,
   type TargetRow,
 } from "./achievement";
@@ -96,5 +97,59 @@ describe("firstNumeric", () => {
 
   it("is not fooled by a non-numeric string", () => {
     expect(firstNumeric({ order_count: "n/a" }, "order_count")).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A failed read must NEVER be reported as zero.
+//
+// This is the rule the whole feature rests on, and the web had no test for it
+// -- which is how it shipped once already: the user filter was sent as an
+// array, every call failed with 22P02, and every screen printed a confident 0.
+// An admin reads 0 as "they sold nothing" and never investigates.
+// ---------------------------------------------------------------------------
+describe("fetchAchievements reports failure as failure", () => {
+  const rowsFor = (t: TargetRow) => [t];
+
+  it("flags a report that throws, and does not pass the 0 off as a result", async () => {
+    const supabase = {
+      rpc: async () => {
+        throw new Error("boom");
+      },
+    } as unknown as Parameters<typeof fetchAchievements>[0];
+
+    const t = target({ id: "t-fail", target_value: 50000 });
+    const out = await fetchAchievements(supabase, "acc", rowsFor(t), () => "auth-1");
+    const a = out.get("t-fail")!;
+
+    expect(a.failed).toBe(true);
+    expect(a.achieved).toBe(0);
+    // 0% alongside failed is fine -- the screens never draw the bar when
+    // failed is set. What must not happen is failed coming back false.
+    expect(a.pct).toBe(0);
+  });
+
+  it("flags a profile with no login rather than summing the whole account", async () => {
+    const supabase = { rpc: async () => ({ data: [], error: null }) } as unknown as Parameters<
+      typeof fetchAchievements
+    >[0];
+
+    const t = target({ id: "t-nouser" });
+    const out = await fetchAchievements(supabase, "acc", rowsFor(t), () => null);
+
+    expect(out.get("t-nouser")!.failed).toBe(true);
+  });
+
+  it("does not flag a genuine zero", async () => {
+    const supabase = {
+      rpc: async () => ({ data: [{ order_count: 0 }], error: null }),
+    } as unknown as Parameters<typeof fetchAchievements>[0];
+
+    const t = target({ id: "t-zero", measure_key: "order_count" });
+    const out = await fetchAchievements(supabase, "acc", rowsFor(t), () => "auth-1");
+    const a = out.get("t-zero")!;
+
+    expect(a.failed).toBe(false);
+    expect(a.achieved).toBe(0);
   });
 });

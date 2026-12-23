@@ -66,6 +66,24 @@ export interface ReportMeasure {
   /** Same gate as TabConfig.requiresFeature: hide the measure entirely until
    *  the account switches the module on. */
   requiresFeature?: 'buying_status';
+  /**
+   * NULL from this measure means "could not be measured", NOT zero.
+   *
+   * For almost every measure a NULL is a genuine empty: SUM over no rows is
+   * null, and "no orders this month" really is ₹0, so the KPI card is right to
+   * print 0. Target's achievement measures are the exception — they are
+   * written to propagate NULL on purpose, because target_achieved() returns
+   * NULL when the nested report could not run, and an admin who reads ₹0 as
+   * "they sold nothing" never investigates.
+   *
+   * The table already prints '-' for any null cell. This flag is for the KPI
+   * cards, which did `Number(data[key] || 0)` and so printed a bold ₹0 at the
+   * top of the page for exactly the failure the measure was written to expose.
+   *
+   * Read by src/components/reports/report-kpi-cards.tsx. If that stops reading
+   * it, delete the flag rather than leaving a gate that gates nothing.
+   */
+  nullMeansUnmeasured?: boolean;
 }
 
 export interface ReportFilterDef {

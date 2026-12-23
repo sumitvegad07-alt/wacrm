@@ -61,13 +61,23 @@ export function ReportKpiCards({ config, moduleName, kpis, filters, defaultCurre
         const measureDef = config.measures.find((m) => m.key === kpiKey);
         if (!measureDef) return null;
         
+        const cell = data ? data[kpiKey] : undefined;
+        // A measure that declares it propagates NULL on purpose is saying the
+        // figure could NOT BE READ. `Number(null || 0)` turned that into a
+        // bold 0 at the top of the page — the one reading that stops an admin
+        // investigating. Everywhere else a null still means an empty sum, and
+        // 0 is the honest answer, so this only changes the measures that ask.
+        const unmeasured =
+          !!measureDef.nullMeansUnmeasured && (cell === null || cell === undefined);
         const rawValue = data ? Number(data[kpiKey] || 0) : 0;
-        
+
         let displayValue: string;
         if (loading) {
           displayValue = "...";
         } else if (!data) {
           displayValue = "—";
+        } else if (unmeasured) {
+          displayValue = "Not measured";
         } else if (measureDef.type === 'currency') {
           displayValue = formatCurrencyShort(rawValue, defaultCurrency);
         } else if (measureDef.type === 'percent') {
@@ -87,7 +97,20 @@ export function ReportKpiCards({ config, moduleName, kpis, filters, defaultCurre
               {loading ? (
                 <div className="h-8 w-24 rounded-md bg-muted animate-pulse" />
               ) : (
-                <div className="text-2xl font-bold tracking-tight">{displayValue}</div>
+                <div
+                  className={
+                    unmeasured
+                      ? "text-base font-semibold tracking-tight text-amber-600"
+                      : "text-2xl font-bold tracking-tight"
+                  }
+                  title={
+                    unmeasured
+                      ? "The figure behind this could not be read. It is not zero."
+                      : undefined
+                  }
+                >
+                  {displayValue}
+                </div>
               )}
             </CardContent>
           </Card>
