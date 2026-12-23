@@ -23,21 +23,25 @@
 //    screen and no way to reach a second, perfectly valid workspace. The only
 //    escape was clearing cookies by hand.
 //
-// 3. NO SUPPORT PHONE NUMBER IS PRINTED HERE. The app has no support-contact
-//    constant — support details live per onboarding template
-//    (`support_whatsapp_url`), and the numbers scattered through the codebase
-//    are all placeholders. Inventing one on the screen a locked-out customer
-//    reads would be worse than saying "contact us", which is what the founder
-//    asked for anyway. Add a real number here when there is one to add.
+// 3. THE CONTACT DETAILS ARE OZZO'S PUBLISHED BUSINESS ONES, from
+//    lib/support-contact.ts — the same phone and mailbox already on
+//    ozzo.co.in, not the founder's personal address. This screen is read by
+//    every locked-out customer, so it gets the number the business answers.
 // ============================================================
 
 import { useState } from "react";
-import { AlertTriangle, Clock, Loader2, Lock } from "lucide-react";
+import { AlertTriangle, Clock, Loader2, Lock, Mail, MessageCircle, Phone } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELF_EXTEND_DAYS } from "@/lib/billing/access";
+import {
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_E164,
+  SUPPORT_WHATSAPP,
+} from "@/lib/support-contact";
 
 interface ExpiredScreenProps {
   accountName?: string | null;
@@ -114,6 +118,40 @@ export function ExpiredScreen({
           Your subscription has ended, so your workspace is locked. Please
           contact us to renew it and we will switch you back on.
         </p>
+
+        {/* Three ways to reach OZZO, as links rather than text: this screen is
+            read on a phone as often as on a desktop, and a number you can tap
+            is the difference between a call and a note to self. WhatsApp first
+            because it is the channel this market actually answers on. */}
+        <div className="mb-4 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <a
+            href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(
+              `Hello OZZO, my account ${accountName ?? ""} has expired. Please help me renew it.`,
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 font-semibold text-primary hover:underline"
+          >
+            <MessageCircle className="size-4" />
+            WhatsApp {SUPPORT_PHONE_DISPLAY}
+          </a>
+          <a
+            href={`tel:${SUPPORT_PHONE_E164}`}
+            className="inline-flex items-center gap-2 text-foreground hover:text-primary hover:underline"
+          >
+            <Phone className="size-4" />
+            Call {SUPPORT_PHONE_DISPLAY}
+          </a>
+          <a
+            href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
+              `Renew my OZZO subscription — ${accountName ?? ""}`,
+            )}`}
+            className="inline-flex items-center gap-2 text-foreground hover:text-primary hover:underline"
+          >
+            <Mail className="size-4" />
+            {SUPPORT_EMAIL}
+          </a>
+        </div>
 
         {accountName && (
           <p className="mb-6 text-xs text-muted-foreground">
