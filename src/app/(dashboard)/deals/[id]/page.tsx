@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { NavButton } from "@/components/ui/nav-button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, CheckSquare, MessageSquare, Briefcase, FileText, Loader2, Pencil, Check, X, Users, ShoppingBag, ArrowRight, ExternalLink, CheckCircle2, XCircle } from "lucide-react";
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/currency";
 import { useAuth } from "@/hooks/use-auth";
@@ -758,9 +759,11 @@ export default function DealDetailsPage() {
                       key={field.id}
                       label={field.field_name}
                       className="[&>p:first-child]:capitalize"
-                      value={field.field_type === 'attachment' ? undefined : val}
+                      value={field.field_type === 'attachment' || field.field_type === 'link' ? undefined : val}
                     >
-                      {field.field_type === 'attachment' && val ? (
+                      {field.field_type === 'link' ? (
+                        <CustomFieldLink value={val} />
+                      ) : field.field_type === 'attachment' && val ? (
                         <a href={val} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-medium text-primary hover:underline">
                           <FileText className="size-4" /> View Attachment
                         </a>

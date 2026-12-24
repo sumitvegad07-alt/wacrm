@@ -5,6 +5,7 @@ import { UploadCloud, X, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { downscaleImage } from "@/lib/images/downscale";
+import { IMAGE_HINT_DEFAULT } from "@/lib/images/upload-guidance";
 
 /**
  * The ceiling every storage bucket in the product is configured with
@@ -32,7 +33,13 @@ interface MediaUploadProps {
   accept?: string;
   multiple?: boolean;
   busy?: boolean;
-  hint?: string;
+  /**
+   * What to upload. Left out, the shared size-and-shape guidance is shown, so
+   * no upload box in the product is ever silent about it — see
+   * `lib/images/upload-guidance`. Pass `null` for the rare box where a hint
+   * would be noise.
+   */
+  hint?: string | null;
   addLabel?: string;
   disabled?: boolean;
 }
@@ -51,7 +58,7 @@ export function MediaUpload({
   accept = "image/*",
   multiple = false,
   busy,
-  hint,
+  hint = IMAGE_HINT_DEFAULT,
   addLabel = "Upload",
   disabled,
 }: MediaUploadProps) {

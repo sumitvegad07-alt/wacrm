@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { MediaUpload } from "./media-upload";
 import { errorMessage } from '@/lib/errors/message';
+import { IMAGE_HINT_PHOTO } from "@/lib/images/upload-guidance";
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 /**
@@ -24,7 +25,7 @@ interface PhotoUploadProps {
   bucket: string;
   /** Section heading, e.g. "Profile Picture" / "Product Image". */
   label?: string;
-  hint?: string;
+  hint?: string | null;
   disabled?: boolean;
 }
 
@@ -39,7 +40,7 @@ export function PhotoUpload({
   onChange,
   bucket,
   label = "Photo",
-  hint = "PNG, JPG, WebP or GIF. Recommended 256×256px. Max 5 MB.",
+  hint = IMAGE_HINT_PHOTO,
   disabled,
 }: PhotoUploadProps) {
   const supabase = createClient();

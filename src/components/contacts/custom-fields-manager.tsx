@@ -233,6 +233,7 @@ export function CustomFieldsPanel() {
             <option value="number">Number</option>
             <option value="email">Email</option>
             <option value="phone">Phone</option>
+            <option value="link">External Link (URL)</option>
             <option value="date">Date</option>
             <option value="checkbox">Checkbox (True/False)</option>
             <option value="dropdown">Dropdown (Single select)</option>

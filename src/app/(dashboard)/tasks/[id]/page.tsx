@@ -10,6 +10,7 @@ import type { Task, CustomField } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, Calendar, User, Clock, Bell, Briefcase, Users, MessageSquare, Pencil, Loader2, FileText, CheckSquare } from "lucide-react";
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from "sonner";
 import { TaskForm } from "@/components/tasks/task-form";
 import { cn } from "@/lib/utils";
@@ -276,7 +277,9 @@ export default function TaskDetailsPage() {
                     return (
                       <div key={field.id}>
                         <p className="text-sm text-muted-foreground mb-1 capitalize">{field.field_name}</p>
-                        {field.field_type === 'attachment' ? (
+                        {field.field_type === 'link' ? (
+                          <CustomFieldLink value={val} />
+                        ) : field.field_type === 'attachment' ? (
                           <a href={val} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium flex items-center gap-1 break-all">
                             <FileText className="size-4" /> View Attachment
                           </a>

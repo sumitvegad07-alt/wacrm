@@ -76,6 +76,9 @@ const FIELD_TYPES = [
   { value: 'checkbox', label: 'Checkbox (Yes / No)' },
   { value: 'phone', label: 'Phone Number' },
   { value: 'email', label: 'Email Address' },
+  // Stores a web address and shows it as a tappable link everywhere the
+  // record is read — web detail pages and the phone app alike.
+  { value: 'link', label: 'External Link (URL)' },
   { value: 'attachment', label: 'Attachment (File Upload)' },
   { value: 'camera', label: 'Camera (Photo / Image)' },
 ];

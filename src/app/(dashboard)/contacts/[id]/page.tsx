@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Phone, Mail, Building2, Calendar, CheckSquare, MessageSquare, Briefcase, FileText, Loader2, Plus, Pencil } from "lucide-react";
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/currency";
 import { useAuth } from "@/hooks/use-auth";
@@ -522,9 +523,11 @@ export default function ContactDetailsPage() {
                         key={field.id}
                         label={field.field_name}
                         className="[&>p:first-child]:capitalize"
-                        value={field.field_type === 'attachment' ? undefined : val}
+                        value={field.field_type === 'attachment' || field.field_type === 'link' ? undefined : val}
                       >
-                        {field.field_type === 'attachment' && val ? (
+                        {field.field_type === 'link' ? (
+                          <CustomFieldLink value={val} />
+                        ) : field.field_type === 'attachment' && val ? (
                           <a href={val} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium flex items-center gap-1">
                             <FileText className="size-4" /> View Attachment
                           </a>

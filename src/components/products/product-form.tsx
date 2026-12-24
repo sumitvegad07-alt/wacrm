@@ -40,6 +40,7 @@ import {
   controlTextClassName,
 } from '@/components/ui/control-base';
 import { logModuleActivity } from '@/lib/activities';
+import { IMAGE_HINT_PRODUCT } from '@/lib/images/upload-guidance';
 
 interface ProductFormProps {
   open: boolean;
@@ -530,7 +531,7 @@ export function ProductForm({
                   if (kind === 'img') setImages((prev) => prev.filter((_, x) => x !== idx));
                   else setNewImageFiles((prev) => prev.filter((_, x) => x !== idx));
                 }}
-                hint="Add one or more images. The first is the primary image shown in lists. Large photos are shrunk automatically before upload."
+                hint={`Add one or more images. The first is the primary image shown in lists. ${IMAGE_HINT_PRODUCT}`}
               />
             </FormSection>
 

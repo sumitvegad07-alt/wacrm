@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PrintSizeMenu } from "@/components/print/print-size-menu";
 import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, FileText, CheckCircle, XCircle, Info, Calendar, MapPin, Loader2, User as UserIcon } from "lucide-react";
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { ExpenseForm } from "@/components/expenses/expense-form";
@@ -534,7 +535,9 @@ export default function ExpenseDetailPage({ params }: { params: Promise<{ id: st
                   <div key={cf.id}>
                     <p className="text-xs text-muted-foreground font-medium uppercase mb-1">{cf.field_name}</p>
                     <div className="text-sm">
-                      {cf.field_type === 'attachment' && customValues[cf.id] ? (
+                      {cf.field_type === 'link' ? (
+                        <CustomFieldLink value={customValues[cf.id]} />
+                      ) : cf.field_type === 'attachment' && customValues[cf.id] ? (
                         <a href={customValues[cf.id]} target="_blank" rel="noreferrer" className="text-primary hover:underline">View File</a>
                       ) : (
                         <span className="font-medium">{customValues[cf.id] || '-'}</span>

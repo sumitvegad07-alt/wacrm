@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/client';
 import type { Product, CustomField, Task } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Plus, Pencil, Loader2, FileText, Link2 } from 'lucide-react';
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from 'sonner';
 import { ProductForm } from '@/components/products/product-form';
 import { TaskForm } from '@/components/tasks/task-form';
@@ -258,9 +259,11 @@ export default function ProductDetailsPage() {
                         key={field.id}
                         label={field.field_name}
                         className="[&>p:first-child]:capitalize"
-                        value={field.field_type === 'attachment' ? undefined : val}
+                        value={field.field_type === 'attachment' || field.field_type === 'link' ? undefined : val}
                       >
-                        {field.field_type === 'attachment' && val ? (
+                        {field.field_type === 'link' ? (
+                          <CustomFieldLink value={val} />
+                        ) : field.field_type === 'attachment' && val ? (
                           <a href={val} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-medium text-primary hover:underline">
                             <FileText className="size-4" /> View Attachment
                           </a>

@@ -7,8 +7,9 @@ import { CustomField } from '@/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Button } from '@/components/ui/button';
-import { Loader2, X } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { ExternalLink, Loader2, X } from 'lucide-react';
+import { isInvalidLinkValue, normalizeLinkValue } from '@/lib/custom-fields/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useEffect } from 'react';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -217,6 +218,57 @@ export function CustomFieldInput({ field, value, onChange, placeholder }: Custom
             />
             {uploading && <Loader2 className="size-4 animate-spin text-muted-foreground shrink-0" />}
           </div>
+        )}
+      </div>
+    );
+  }
+
+  /**
+   * External Link. The box takes whatever the user pastes — people type
+   * "ozzo.co.in" far more often than a full address — and an Open button
+   * appears beside it the moment the value can actually be reached. The value
+   * is stored exactly as typed; `normalizeLinkValue` is what every reader
+   * (detail pages, the phone) then opens, so an old value saved before this
+   * field type existed still works.
+   */
+  if (field.field_type === 'link') {
+    const href = normalizeLinkValue(value);
+    const badValue = isInvalidLinkValue(value);
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <Input
+            /**
+             * Deliberately `text`, not `url`. A native url input refuses
+             * "ozzo.co.in" at submit with a browser bubble — and a bare host
+             * is exactly what people paste. `normalizeLinkValue` accepts it
+             * and the message below is what reports a real mistake.
+             */
+            type="text"
+            inputMode="url"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={placeholder || 'https://example.com'}
+            aria-invalid={badValue || undefined}
+          />
+          {href && (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open ${href}`}
+              className={buttonVariants({ variant: 'outline', size: 'icon' })}
+            >
+              <ExternalLink className="size-4" />
+              <span className="sr-only">Open link</span>
+            </a>
+          )}
+        </div>
+        {badValue && (
+          <p className="text-xs text-destructive">
+            That does not look like a web address. Try something like
+            {' '}<span className="font-medium">https://example.com</span>.
+          </p>
         )}
       </div>
     );

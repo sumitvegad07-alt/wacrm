@@ -291,7 +291,7 @@ export function CompanyProfilePanel() {
               </Button>
             )}
             <p className="w-full text-xs text-muted-foreground mt-1">
-              PNG, JPG, WebP, or GIF. Up to 2 MB.
+              Best results: a square logo, 512 &times; 512 px (1:1). PNG, JPG, WebP, or GIF. Up to 2 MB.
             </p>
           </div>
         </div>

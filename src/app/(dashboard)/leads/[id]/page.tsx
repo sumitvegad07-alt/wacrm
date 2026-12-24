@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { CollaboratorsSelect } from "@/components/ui/collaborators-select";
 import { MessageSquare, Pencil, UserCheck, MapPin, FileText, Loader2, ExternalLink, CheckCircle2 } from "lucide-react";
+import { CustomFieldLink } from '@/components/shared/custom-field-link';
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { LeadForm } from "@/components/leads/lead-form";
@@ -414,9 +415,11 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
                   key={field.id}
                   label={field.field_name}
                   className="[&>p:first-child]:capitalize"
-                  value={field.field_type === "attachment" ? undefined : val}
+                  value={field.field_type === "attachment" || field.field_type === "link" ? undefined : val}
                 >
-                  {field.field_type === "attachment" && val ? (
+                  {field.field_type === "link" ? (
+                    <CustomFieldLink value={val} />
+                  ) : field.field_type === "attachment" && val ? (
                     <a href={val} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-medium text-primary hover:underline">
                       <FileText className="size-4" /> View Attachment
                     </a>
