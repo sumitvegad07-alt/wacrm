@@ -105,7 +105,8 @@ The contract is `src/lib/ai-bundle/contract.ts`, copied verbatim to the phone.
    compares it with the products this user may see. `matched` needs equal words in the same order;
    only capitals, punctuation, equal measures (500 g and 0.5 kg) and, for a customer, courtesy
    words (Shree, Pvt, Ltd) are forgiven. Sound and spelling likeness only suggests (`choose`). If a
-   list was cut short or did not load, nothing in it is confirmed. Units are not matched on the
+   list was cut short or did not load, nothing in it is confirmed. A product code confirms only when it is
+   written exactly and no other product has a similar name. Units are not matched on the
    server: the phone does it, and a unit the product is not sold in blocks the row.
 7. **Voice.** Android records ADTS AAC and iPhone records PCM WAV because both can be measured and cut
    without a media library. Sarvam's instant service takes at most 30 seconds, so the server cuts a
