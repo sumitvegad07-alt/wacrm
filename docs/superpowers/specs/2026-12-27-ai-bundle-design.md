@@ -19,10 +19,14 @@ person checks it and presses Save. OZZO never saves by itself.
 
 - Voice works in Hindi, Gujarati and English, mixed is fine.
 - Anything OZZO is not sure about is marked "Please check".
-- A product it cannot find is never guessed. The person picks it.
+- A product or customer is chosen by itself only when the name is the same, word by word. If it is
+  only similar ("Lakshmi" and "Laxmi"), OZZO shows the closest ones and the person picks. This means
+  a few more taps, and fewer wrong goods. We can relax it later.
+- "5 box" of a product you sell only in pieces is not turned into 5 pieces quietly. The person must
+  say yes first.
 - Prices never come from the photo. Your price list and schemes decide, as today.
 - No internet: the photo or recording stays on the phone with the words "This needs internet to
-  read". The person reads it later with one tap.
+  read". The person reads it later with one tap. It is kept for 7 days.
 - The first time, the app says the photo or voice goes to our AI partners, and asks OK.
 - OZZO does not keep the photo or the recording on the server.
 
@@ -39,7 +43,8 @@ without a new app.
 | Extra pack | any number of entries, for one month |
 | Entries that may use the stronger, costlier AI | 30 in every 100 |
 
-An entry counts only when OZZO could read it.
+An entry counts only when OZZO could read it. If the person cancels while it is being read, it may
+still count, and the app says so.
 
 **What it may cost us.** Estimates from published prices, taking 1 dollar as Rs 90. No real AI call
 has been made yet.
@@ -97,7 +102,11 @@ The contract is `src/lib/ai-bundle/contract.ts`, copied verbatim to the phone.
    be changed by environment variable. Refusals are handled the same way: try the stronger model, then
    say "could not read". Server-side fallback is not used: Haiku has none, and typing by hand is always there.
 6. **Product matching is ordinary code, not AI.** The model writes what it read, in Latin letters. Code
-   compares it with the products this user may see. Only a clear winner is `matched`.
+   compares it with the products this user may see. `matched` needs equal words in the same order;
+   only capitals, punctuation, equal measures (500 g and 0.5 kg) and, for a customer, courtesy
+   words (Shree, Pvt, Ltd) are forgiven. Sound and spelling likeness only suggests (`choose`). If a
+   list was cut short or did not load, nothing in it is confirmed. Units are not matched on the
+   server: the phone does it, and a unit the product is not sold in blocks the row.
 7. **Voice.** Android records ADTS AAC and iPhone records PCM WAV because both can be measured and cut
    without a media library. Sarvam's instant service takes at most 30 seconds, so the server cuts a
    longer note into parts and joins the text. A word can be split at a cut; the person sees the text.
@@ -105,6 +114,12 @@ The contract is `src/lib/ai-bundle/contract.ts`, copied verbatim to the phone.
    app version goes to 1.3.0, so an over-the-air update cannot land on an old binary.
 9. **The photo is kept as proof** where the form already has a proof slot (expense, payment) and it is
    empty. That uses the existing upload on Save.
+10. **"Today" is the day the photo or recording was made** (`capturedAt`), because it can wait on the
+    phone. The server uses its own clock when that time is missing, in the future or over 8 days old.
+11. **One clock for the whole request.** Every step has a time by which it must be over, and matching
+    stops itself, so the answer comes before the host's 60 seconds end.
+12. **The phone stores the photo before sending it**, so closing the app loses nothing. The same
+    request id is used for every try, and it counts once.
 
 ### Speech service comparison
 
