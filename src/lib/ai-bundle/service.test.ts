@@ -72,6 +72,17 @@ describe('extract: the good path', () => {
   });
 });
 
+describe('extract: a new name that was only heard', () => {
+  const LEAD = { companyName: f('Aaro Polymers'), contactPerson: f('Nisha'), phone: f('9099904561'), email: f(null), address: f(null), city: f('Rajkot'), state: f(null), pincode: f(null), extras: [] };
+  const read = async (body: object) => setup({ ask: vi.fn(async () => reply(LEAD)) }).go({ ...body, recordType: 'lead' });
+  it('is for the person to check, because its spelling is a guess', async () => {
+    expect(await read(voice(5))).toMatchObject({ result: { companyName: { value: 'Aaro Polymers', sure: false }, contactPerson: { value: 'Nisha', sure: false }, phone: { sure: true }, city: { sure: true } } });
+  });
+  it('a name on a photo can be sure', async () => {
+    expect(await read(photo())).toMatchObject({ result: { companyName: { sure: true }, contactPerson: { sure: true } } });
+  });
+});
+
 describe('extract: refused before anything is reserved', () => {
   it.each([
     ['bad_request', null], ['bad_request', photo({ requestId: '1' })], ['bad_request', photo({ recordType: 'task' })], ['bad_request', photo({ media: {} })],

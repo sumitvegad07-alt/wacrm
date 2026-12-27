@@ -115,3 +115,29 @@ it('an order keeps at most 100 lines and drops empty ones', () => {
   expect(many.extras).toHaveLength(10);
   expect(many.extras[0].label).toBe('Not read');
 });
+
+// Found with real replies on 27 December 2026: the date boxes of a cheque came back as its number.
+describe('payment: the date boxes of a cheque are not its number', () => {
+  const raw = { party: f(null), partyPhone: f(null), paymentType: f('cheque'), amount: f('24750'), date: f(null, false), reference: f('15012027'), notes: f(null), extras: [] };
+  const read = (change: Partial<typeof raw>) => {
+    const r = cleanRecord('payment', { ...raw, ...change }, TODAY);
+    return r.recordType === 'payment' ? { date: r.values.date, reference: r.values.reference } : null;
+  };
+  it('moves the date to where it belongs, for the person to check', () => {
+    expect(read({})).toEqual({ date: { value: '2027-01-15', sure: false }, reference: none });
+    expect(read({ reference: f('15 01 2027') })).toEqual({ date: { value: '2027-01-15', sure: false }, reference: none });
+  });
+  it('drops it when the date was read as well', () => {
+    expect(read({ date: f('2027-01-15') })).toEqual({ date: { value: '2027-01-15', sure: true }, reference: none });
+  });
+  it('is sure of a cheque number only when it has six digits', () => {
+    expect(read({ date: f('2027-01-15'), reference: f('004518') })?.reference).toEqual({ value: '004518', sure: true });
+    expect(read({ date: f('2027-01-15'), reference: f('360013004') })?.reference).toEqual({ value: '360013004', sure: false });
+    expect(read({ date: f('2026-12-24'), reference: f('15012027') })?.reference).toEqual({ value: '15012027', sure: false });
+  });
+  it('leaves other references alone', () => {
+    expect(read({ paymentType: f('UPI'), date: f('2026-12-26'), reference: f('636098214475') })?.reference).toEqual({ value: '636098214475', sure: true });
+    expect(read({ paymentType: f('NEFT'), reference: f('99887766') })).toEqual({ date: none, reference: { value: '99887766', sure: true } });
+  });
+  it('reads a date written as eight digits', () => expect(cleanDate(f('15012027'), 'payment', TODAY)).toEqual({ value: '2027-01-15', sure: true }));
+});

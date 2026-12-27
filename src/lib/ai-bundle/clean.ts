@@ -156,7 +156,8 @@ function calendarDate(text: string): string | null {
   const t = asciiDigits(text);
   let year: number, month: number, day: number;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
-  const indian = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/.exec(t);
+  // The last one is how the boxes of a cheque are filled in: 15012027.
+  const indian = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/.exec(t) ?? /^(\d\d)(\d\d)(20\d\d)$/.exec(t);
   if (iso) [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
   else if (indian) [day, month, year] = [Number(indian[1]), Number(indian[2]), Number(indian[3])];
   else return null;
@@ -177,6 +178,19 @@ export function cleanDate(raw: RawField, rule: 'expense' | 'payment', today: str
     return { value: date, sure: sure && age <= OLD_EXPENSE_DAYS };
   }
   return { value: date, sure: sure && Math.abs(age) <= FAR_PAYMENT_DAYS };
+}
+
+/** The model sometimes gives the date boxes of a cheque as its number. An Indian cheque
+ *  number has six digits, so anything else on a cheque is for the person to look at. */
+function dateAndReference(r: RawResults['payment'], today: string): { date: AiField<string>; reference: AiField<string> } {
+  const date = cleanDate(r.date, 'payment', today);
+  const reference = cleanText(r.reference, 60);
+  if (reference.value === null || !/che(que|ck)/i.test(r.paymentType.value ?? '')) return { date, reference };
+  const digits = asciiDigits(reference.value).replace(/\s/g, '');
+  const boxes = /^\d{8}$/.test(digits) ? cleanDate({ value: digits, sure: true }, 'payment', today) : nothing;
+  if (boxes.sure && date.value === null) return { date: { value: boxes.value, sure: false }, reference: nothing };
+  if (boxes.sure && date.value === boxes.value) return { date, reference: nothing };
+  return { date, reference: { value: reference.value, sure: reference.sure && /^\d{6}$/.test(digits) } };
 }
 
 function cleanExtras(raw: { label: string; value: string }[]): AiExtra[] {
@@ -260,8 +274,7 @@ const CLEANERS = {
     partyPhone: cleanPhone(r.partyPhone),
     paymentType: cleanText(r.paymentType, 80),
     amount: cleanAmount(r.amount),
-    date: cleanDate(r.date, 'payment', today),
-    reference: cleanText(r.reference, 60),
+    ...dateAndReference(r, today),
     notes: cleanText(r.notes, 300),
     extras: cleanExtras(r.extras),
   }),

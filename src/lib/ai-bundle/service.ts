@@ -12,6 +12,7 @@ import {
   type AiErrorResponse,
   type AiExtractRequest,
   type AiExtractResponse,
+  type AiField,
   type AiPartyMatch,
   type AiResult,
   type AiUsage,
@@ -193,7 +194,17 @@ async function work(
   if (lookups.failed.includes('products')) throw new Stop('ai_unavailable');
 
   const matchUntil = Math.min(deps.now() + MAX_MATCH_MS, startedAt + BUDGET.match);
-  return { result: toResult(read.record, lookups, { late: () => deps.now() >= matchUntil }), transcript };
+  const result = toResult(read.record, lookups, { late: () => deps.now() >= matchUntil });
+  return { result: media.kind === 'voice' ? heardNames(result) : result, transcript };
+}
+
+/** How a new name is spelled cannot be heard: Aarav came back as Aaro. The other forms
+ *  compare the name with a list, so only a new customer or lead needs this. */
+function heardNames(result: AiResult): AiResult {
+  const check = <T>(field: AiField<T>): AiField<T> => ({ ...field, sure: false });
+  if (result.recordType === 'customer') return { ...result, shopName: check(result.shopName), contactPerson: check(result.contactPerson) };
+  if (result.recordType === 'lead') return { ...result, companyName: check(result.companyName), contactPerson: check(result.contactPerson) };
+  return result;
 }
 
 export function toResult(record: CleanRecord, lists: Lookups, clock: MatchClock = NO_LIMIT): AiResult {

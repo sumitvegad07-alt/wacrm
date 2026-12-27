@@ -3,7 +3,7 @@
 // A score of FULL or more means the name is the same. Everything else is capped at
 // LIKELY, so a similar name can be suggested but can never look like the same one.
 
-import { readName, similarity, soundKey, type Token } from './names';
+import { inOneLanguage, readName, similarity, soundKey, type Token } from './names';
 
 export const EXACT = 1;
 /** The same after leaving out courtesy words. */
@@ -119,7 +119,8 @@ export class NameIndex<T extends { id: string }> {
   }
 
   private read(text: string): Token[] {
-    return readName(this.kind === 'party' ? text.replace(/\bm\s*\/\s*s\b\.?/gi, ' messrs ') : text);
+    if (this.kind === 'product') return inOneLanguage(readName(text));
+    return readName(text.replace(/\bm\s*\/\s*s\b\.?/gi, ' messrs '));
   }
 
   /** The name without courtesy words, or null when too little is left: "Shree Traders"

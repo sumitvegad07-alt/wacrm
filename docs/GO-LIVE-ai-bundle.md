@@ -21,6 +21,22 @@ Multiple Shifts, on the founder's yes. Every company starts with the AI Bundle s
    new words in the privacy policy and the new store answers (Apple: Audio Data. Google: Voice
    recordings).
 
+**Result of the first test with the real AI (27 December 2026)**
+
+- Invented but hard samples: 21 photos (crossed-out lines, Hindi and Gujarati, dark, blurred, sideways, faded bills,
+  a cheque whose two amounts differ, a text that tries to give the AI orders) and 16 voice notes (noise, fast speech,
+  other people talking, corrections). The voices were made by a computer. The product and customer lists were invented too.
+- 89 readings, about Rs 39 in all, Rs 0.43 each: Rs 0.08 (photo) or Rs 0.13 (voice) when the first model was enough,
+  about Rs 1 when the stronger one was needed, which was 1 in 3. Usually 6 seconds, at most 15.
+- Found and fixed: the date boxes of a cheque given as the cheque number; a wrong amount on a faded bill that looked
+  certain; no suggestion for "sabun", "namak" and other everyday words; a new shop or company name that was misheard and
+  looked certain.
+- After the fixes there was no wrong value left that looked certain. Speech can still miss a word, so the person must
+  read the list before saving.
+- Not tested yet: real handwriting, real people's voices, the phone app itself.
+- The Anthropic key named "ozzo" in Vercel expired on 29 September 2026. It must be replaced before go-live, with a key
+  that does not run out unnoticed.
+
 **Testing without paying (checked 27 December 2026)**
 
 - Sarvam gives a new verified account Rs 100 of free credit that does not expire: about 200 minutes of voice.

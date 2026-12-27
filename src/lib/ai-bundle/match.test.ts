@@ -393,3 +393,26 @@ describe('payment types', () => {
     expect(matchPaymentType(usual, f('cash', false))).toMatchObject({ status: 'choose', id: null });
   });
 });
+
+// Found with real voice notes on 27 December 2026: "Lux sabun 150 g" offered nothing at all.
+describe('products: everyday Hindi and Gujarati words', () => {
+  it.each([
+    ['Lux sabun 150 g', 'Lux Soap 150g', 'Lux Soap 100g'],
+    ['Tata namak light 1 kg', 'Tata Salt Lite 1kg', 'Tata Salt 1kg'],
+    ['Tata mithu 1 kg', 'Tata Salt 1kg', 'Tata Salt Lite 1kg'],
+    ['Red Label chai 500 g', 'Red Label Tea 500g', 'Red Label Tea 250g'],
+    ['Fortune sunflower tel 5 liter', 'Fortune Sunflower Oil 5L', 'Fortune Sunflower Oil 1L'],
+    ['Good Day kaju 75 gram', 'Good Day Cashew 75g', 'Good Day Butter 75g'],
+    ['Amul doodh 1 l', 'Amul Milk 1L', 'Amul Lassi 1L'],
+    ['Lux Soap 150 g', 'Lux Sabun 150g', 'Lux Sabun 100g'],
+  ])('%s offers %s first, and the person confirms', (text, first, other) => {
+    const found = find(text, other, first);
+    expect(Array.isArray(found)).toBe(true);
+    expect(found?.[0]).toBe(first);
+  });
+  it('does not change customer names', () => {
+    const rows: PartyRow[] = [{ id: 'Red Traders', label: 'Red Traders', person: null, phone: null }];
+    expect(matchParty(all(rows), all([]), f('Lal Traders'), f(null)).status).toBe('none');
+  });
+  it('square mm is sq mm', () => expect(find('cable 2.5 square mm', 'Cable 2.5 sq mm', 'Cable 4 sq mm')).toBe('Cable 2.5 sq mm'));
+});

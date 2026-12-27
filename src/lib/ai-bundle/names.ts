@@ -26,7 +26,7 @@ const UNITS: [words: string, base: string, factor: number][] = [
   ['mcg', 'mg', 0.001],
   ['l|lts?|ltrs?|lits?|litres?|liters?', 'ml', 1000],
   ['mls?|millilitres?|milliliters?', 'ml', 1],
-  ['sq\\.?\\s*mm', 'sqmm', 1],
+  ['sq(?:uare|\\.)?\\s*mm', 'sqmm', 1],
   ['mm', 'mm', 1],
   ['cms?', 'mm', 10],
   ['m|mtrs?|meters?|metres?', 'mm', 1000],
@@ -135,6 +135,36 @@ export function soundKey(word: string): string {
     .replace(/z/g, 'j')
     .replace(/(\p{L})\1+/gu, '$1');
   return key.length >= 4 ? key.replace(/s$/, '') : key;
+}
+
+/** Everyday words that a salesperson says in Hindi or Gujarati while the product list has
+ *  them in English, or the other way round. Like every key, they only find candidates. */
+const SAME_THING: Record<string, string> = {
+  soap: 'sabun sabu',
+  salt: 'namak mithu',
+  tea: 'chai chaa cha chay',
+  oil: 'tel',
+  cashew: 'kaju',
+  almond: 'badam',
+  milk: 'doodh dudh',
+  butter: 'makkhan makhan',
+  sugar: 'cheeni chini khand',
+  rice: 'chawal chaval chokha',
+  turmeric: 'haldi haldar',
+  chilli: 'mirch mirchi marchu',
+  cumin: 'jeera jiru',
+  lite: 'light',
+  white: 'safed safedo',
+  red: 'lal laal',
+  black: 'kala kalo',
+  yellow: 'peela pila pilo',
+  green: 'hara lilo',
+};
+const THING_OF = new Map(Object.entries(SAME_THING).flatMap(([word, others]) => others.split(' ').map((o) => [soundKey(o), soundKey(word)] as const)));
+
+/** The same words with one key for both languages. For products, not for people. */
+export function inOneLanguage(tokens: Token[]): Token[] {
+  return tokens.map((t) => (t.number ? t : { ...t, key: THING_OF.get(t.key) ?? t.key }));
 }
 
 /** How alike two sounds are, 0 when not alike. */
