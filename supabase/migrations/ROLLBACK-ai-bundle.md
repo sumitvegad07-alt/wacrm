@@ -1,0 +1,43 @@
+# Rollback: AI Bundle
+
+Undoes `20261227180000_ai_bundle.sql`.
+
+## If you only want it to stop
+
+Do not drop anything. Switch it off in Super Admin > AI Bundle, or for every company at once:
+
+```sql
+update public.ai_bundle_accounts set enabled = false, updated_at = now() where enabled;
+```
+
+Nothing is lost. A photo being read at that moment still finishes. The next one is refused.
+
+## The full rollback
+
+It touches no existing table, so no other screen is affected. **What you lose:** which companies had
+the bundle, their limits and packs, and the record of what the AI cost. Save those first:
+
+```sql
+select * from public.ai_bundle_accounts;
+select * from public.ai_bundle_packs;
+select * from public.ai_bundle_usage order by created_at;
+```
+
+First deploy a web version without the AI routes, or `/api/ai/*` will answer with errors. Then:
+
+```sql
+begin;
+drop function if exists public.ai_bundle_admin_usage(date);
+drop function if exists public.ai_bundle_finish(uuid, uuid, text, boolean, text, integer, integer, numeric, numeric, text);
+drop function if exists public.ai_bundle_reserve(uuid, uuid, uuid, text, text);
+drop function if exists public.ai_bundle_status();
+drop function if exists public.ai_bundle_usage_json(bigint, bigint);
+drop function if exists public.ai_bundle_figures(uuid, date);
+drop function if exists public.ai_bundle_month(timestamptz);
+drop table if exists public.ai_bundle_usage;
+drop table if exists public.ai_bundle_packs;
+drop table if exists public.ai_bundle_accounts;
+commit;
+```
+
+Also take `99_ai_bundle` out of the list in `scripts/run-db-tests.sh`.

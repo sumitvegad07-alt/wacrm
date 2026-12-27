@@ -75,7 +75,7 @@ export const AI_BUNDLE_DEFAULTS: BundleSettings = {
 };
 
 /** The migration the founder has to run; named on screen while it is missing. */
-export const AI_BUNDLE_MIGRATION = "20261227120000_ai_bundle.sql";
+export const AI_BUNDLE_MIGRATION = "20261227180000_ai_bundle.sql";
 export const AI_BUNDLE_MISSING_MESSAGE = `The database part of the AI Bundle is not installed yet. Run ${AI_BUNDLE_MIGRATION} in the Supabase SQL Editor, then try again.`;
 
 export const SETTINGS_CHANGED_MESSAGE = "These settings changed. Open them again.";
