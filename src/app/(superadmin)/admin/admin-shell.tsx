@@ -30,6 +30,7 @@ import {
   Send,
   Receipt,
   CalendarClock,
+  Sparkles,
 } from "lucide-react";
 import { isFounderEmail } from "@/lib/auth/founder";
 
@@ -40,6 +41,7 @@ const NAV_ITEMS = [
   { href: "/admin/billing", label: "Billing & Plans", icon: CreditCard },
   // The per-client feature register: which company was given what one-off.
   { href: "/admin/custom-features", label: "Custom Features", icon: Wrench },
+  { href: "/admin/ai-bundle", label: "AI Bundle", icon: Sparkles },
   { href: "/admin/users", label: "All Users", icon: Users },
   { href: "/admin/data", label: "Data Browser", icon: Database },
   { href: "/admin/view-as", label: "View As", icon: Eye },
