@@ -280,6 +280,36 @@ SELECT qa('SS55 only customers with a change are recalculated',
   (SELECT order_count<>777 FROM customer_selling_summary WHERE contact_id=:S1)
   AND (SELECT order_count=777 FROM customer_selling_summary WHERE contact_id=:S3));
 
+-- ── One customer, right away (after an order is booked) ──────
+UPDATE customer_selling_summary SET order_count=777 WHERE contact_id IN (:S1,:S2,:S3);
+UPDATE customer_selling_summary SET order_count=777 WHERE contact_id=:E1;
+SET ROLE authenticated;
+SELECT set_config('test.uid', :REP, false);
+SELECT smart_selling_refresh_customer(:S1);
+SELECT smart_selling_refresh_customer(:E1);
+SELECT set_config('test.uid', :NOR, false);
+SELECT smart_selling_refresh_customer(:S2);
+SELECT set_config('test.uid', '', false);
+SELECT smart_selling_refresh_customer(:S2);
+RESET ROLE;
+SELECT qa('SS70 a rep brings the one customer up to date at once',
+  (SELECT order_count<>777 FROM customer_selling_summary WHERE contact_id=:S1)
+  AND (SELECT order_count=777 FROM customer_selling_summary WHERE contact_id=:S3));
+SELECT qa('SS71 not a customer of another company',
+  (SELECT order_count=777 FROM customer_selling_summary WHERE contact_id=:E1));
+SELECT qa('SS72 not without the right to view orders, and not signed out',
+  (SELECT order_count=777 FROM customer_selling_summary WHERE contact_id=:S2));
+SELECT qa('SS73 the public key cannot call it',
+  NOT has_function_privilege('anon', 'public.smart_selling_refresh_customer(uuid)', 'EXECUTE'));
+UPDATE accounts SET settings = jsonb_set(settings,'{extra_settings,smart_selling_enabled}','false') WHERE id=:D;
+SET ROLE authenticated;
+SELECT set_config('test.uid', :ADM, false);
+SELECT smart_selling_refresh_customer(:S3);
+RESET ROLE;
+SELECT qa('SS74 it does nothing while the setting is off',
+  (SELECT order_count=777 FROM customer_selling_summary WHERE contact_id=:S3));
+UPDATE accounts SET settings = jsonb_set(settings,'{extra_settings,smart_selling_enabled}','true') WHERE id=:D;
+
 DELETE FROM orders WHERE order_number='SS-501' AND account_id=:D;
 SELECT smart_selling_nightly();
 SELECT qa('SS56 the nightly run removes a customer whose only order was deleted, and repairs the rest',
