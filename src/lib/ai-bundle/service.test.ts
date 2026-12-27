@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AI_ERROR_HTTP_STATUS, type AiUsage } from './contract';
 import type { Reservation } from './database';
-import { emptyLookups, type Lookups } from './lookups';
+import { emptyLookups, failedLookups, type Lookups } from './lookups';
 import { AI_ERROR_MESSAGES } from './messages';
 import { modelCostPaise } from './models';
 import type { Answer } from './reader';
@@ -31,11 +31,12 @@ function setup(o: Partial<ServiceDeps> = {}) {
     reserve: vi.fn(async (): Promise<Reservation> => ({ ok: true, maxVoiceSeconds: 60, allowStrong: false, usage: usage(8) })),
     finish: vi.fn(async (_id: string, input: { outcome: string }) => usage(input.outcome === 'done' ? 8 : 7)),
     lookups: vi.fn(async (): Promise<Lookups> => ({
-      ...emptyLookups(false),
+      ...emptyLookups(),
       contacts: list({ id: 'c1', label: 'Ganesh Store', person: null, phone: null }),
       products: list({ id: 'p1', name: 'Parle-G 100 gm', sku: null }),
     })),
     log: vi.fn((id: string, code: string) => void logs.push(`${id} ${code}`)),
+    later: vi.fn(),
     now: Date.now,
     ...o,
   } as ServiceDeps;
@@ -107,6 +108,7 @@ describe('extract: after a reservation, finish is always called once', () => {
     const { deps } = await fail({}, voice(63), 'voice_too_long');
     expect(deps.speech!.transcribe).not.toHaveBeenCalled();
   });
+  it('three seconds over are not', () => fail({}, voice(62.5), 'voice_too_long'));
   it('two seconds over are forgiven', async () => expect(await setup().go(voice(61.9))).toMatchObject({ ok: true }));
   it('nothing on the photo', async () => {
     const { deps } = await fail({ ask: async () => reply({ ...ORDER, party: f(null), lines: [] }) }, photo(), 'unreadable');
@@ -124,32 +126,153 @@ describe('extract: after a reservation, finish is always called once', () => {
   });
   it('speech is down', () => fail({ speech: { name: 's', paisePerSecond: 1, transcribe: async () => { throw new Error(); } } }, voice(5), 'ai_unavailable'));
   it('a crash inside our own code', async () => {
-    const broken = { ...emptyLookups(false), contacts: null } as unknown as Lookups;
+    const broken = { ...emptyLookups(), contacts: null } as unknown as Lookups;
     const { logs } = await fail({ lookups: async () => broken }, photo(), 'ai_unavailable');
     expect(logs).toEqual([`${ID} unexpected`]);
   });
   it('a finish that fails does not take the answer away', async () => {
     const { deps, go, logs } = setup({ finish: vi.fn(async () => { throw new Error('Parle G'); }) });
     expect(await go(photo())).toMatchObject({ ok: true, usage: usage(8) });
-    expect(deps.finish).toHaveBeenCalledTimes(1);
+    expect(deps.finish).toHaveBeenCalledTimes(2);
     expect(logs).toEqual([`${ID} finish_failed`]);
+  });
+  it('a finish that fails once is tried again with the same figures', async () => {
+    const finish = vi.fn(async (_id: string, _input: unknown) => usage(9)).mockRejectedValueOnce(new Error());
+    const { go, logs } = setup({ finish });
+    expect(await go(photo())).toMatchObject({ ok: true, usage: usage(9) });
+    expect(finish.mock.calls[1]).toEqual(finish.mock.calls[0]);
+    expect(logs).toEqual([]);
+  });
+  it('the strong model is asked only with permission, and finish hears of it', async () => {
+    const unsure = { ...ORDER, lines: [{ product: f('Parle G 100g', false), quantity: f('5'), unit: f(null) }] };
+    const no = setup({ ask: vi.fn(async () => reply(unsure)) });
+    await no.go(photo());
+    expect(no.deps.ask).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(no.deps.finish).mock.calls[0][1].strong).toBe(false);
+    const yes = setup({ ask: vi.fn(async () => reply(unsure)), reserve: async () => ({ ok: true, maxVoiceSeconds: 60, allowStrong: true, usage: usage(8) }) });
+    await yes.go(photo());
+    expect(yes.deps.ask).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(yes.deps.finish).mock.calls[0][1]).toMatchObject({ strong: true, model: 'claude-sonnet-5-6', inputTokens: 2000 });
+  });
+  it('speech that breaks half-way is paid for as far as it was heard', async () => {
+    const transcribe = vi.fn(async () => ({ text: 'paanch' })).mockResolvedValueOnce({ text: 'paanch' }).mockRejectedValue(new Error());
+    const { deps } = await fail({ speech: { name: 's', paisePerSecond: 0.5, transcribe } }, voice(40), 'ai_unavailable');
+    const input = vi.mocked(deps.finish).mock.calls[0][1];
+    expect(input.audioSeconds).toBeGreaterThan(10);
+    expect(input.audioSeconds).toBeLessThan(30);
+    expect(input.costPaise).toBeCloseTo(input.audioSeconds * 0.5);
   });
 });
 
 describe('extract: lookups', () => {
-  it('one failed list leaves its names unmatched', async () => {
-    const { go } = setup({ lookups: async () => ({ ...emptyLookups(false), failed: 1, contacts: list({ id: 'c1', label: 'Ganesh Store', person: null, phone: null }) }) });
-    expect(await go(photo())).toMatchObject({ ok: true, result: { party: { status: 'matched' }, lines: [{ product: { text: 'Parle G 100g', status: 'none', candidates: [] } }] } });
+  const contact = (id: string, label: string, phone: string | null = null) => ({ id, label, person: null, phone });
+  it.each(['order', 'quotation'] as const)('%s: without the product list it is not counted', async (recordType) => {
+    for (const lists of [failedLookups(recordType), { ...emptyLookups(), failed: ['products' as const], contacts: list(contact('c1', 'Ganesh Store')) }]) {
+      const { deps, go, logs } = setup({ lookups: async () => lists });
+      expect(await go(photo({ recordType }))).toMatchObject({ ok: false, code: 'ai_unavailable' });
+      expect(deps.finish).toHaveBeenCalledExactlyOnceWith(ID, expect.objectContaining({ outcome: 'failed', inputTokens: 1000 }));
+      expect(logs[0]).toBe(`${ID} lookup_failed`);
+    }
   });
-  it('an order with no list at all is not counted', async () => {
-    const { deps, go } = setup({ lookups: async () => emptyLookups(true) });
-    expect(await go(photo())).toMatchObject({ ok: false, code: 'ai_unavailable' });
-    expect(deps.finish).toHaveBeenCalledTimes(1);
+  it('an order without the customer list keeps its products', async () => {
+    const { go } = setup({ lookups: async () => ({ ...emptyLookups(), failed: ['contacts'], contacts: { rows: [], partial: true }, products: list({ id: 'p1', name: 'Parle G 100g', sku: null }) }) });
+    expect(await go(photo())).toMatchObject({ ok: true, result: { party: { text: 'Ganesh Store', status: 'none' }, lines: [{ product: { status: 'matched' } }] } });
+  });
+  it.each(['order', 'payment'] as const)('%s: the phone finds the customer', async (recordType) => {
+    const value = recordType === 'order' ? { ...ORDER, party: f(null), partyPhone: f('98250 12345') }
+      : { party: f(null), partyPhone: f('98250 12345'), paymentType: f('cash'), amount: f('100'), date: f(null), reference: f(null), notes: f(null), extras: [] };
+    const { go } = setup({ ask: async () => reply(value), lookups: async () => ({ ...emptyLookups(), contacts: list(contact('c1', 'A'), contact('c2', 'B', '+919825012345')) }) });
+    expect(await go(photo({ recordType }))).toMatchObject({ ok: true, result: { party: { status: 'matched', id: 'c2' } } });
+  });
+  it('a quotation can be for a lead', async () => {
+    const { go } = setup({ lookups: async () => ({ ...emptyLookups(), leads: list(contact('l1', 'Ganesh Store')) }) });
+    expect(await go(photo({ recordType: 'quotation' }))).toMatchObject({ ok: true, result: { party: { status: 'matched', id: 'l1', partyType: 'lead' } } });
   });
   it('an expense keeps its amount', async () => {
     const bill = { expenseType: f('petrol'), amount: f('350'), date: f(null), remarks: f(null), extras: [] };
     const { go } = setup({ ask: async () => reply(bill), lookups: async () => { throw new Error(); } });
     expect(await go(photo({ recordType: 'expense' }))).toMatchObject({ ok: true, result: { recordType: 'expense', amount: { value: 350 }, expenseType: { text: 'petrol', status: 'none' } } });
+  });
+});
+
+describe('extract: the day it was made', () => {
+  const NOW = Date.parse('2026-12-27T06:00:00Z');
+  const dayUsed = async (capturedAt: unknown) => {
+    const ask = vi.fn(async (_q: { text: string }) => reply(ORDER));
+    const { deps } = setup({ ask, now: () => NOW });
+    const answer = await extract(photo({ capturedAt }), deps, NOW);
+    return answer.ok ? /\d{4}-\d\d-\d\d/.exec(ask.mock.calls[0][0].text)![0] : answer.code;
+  };
+  it.each([
+    ['missing', undefined, '2026-12-27'],
+    ['two days old', '2026-12-25T10:00:00Z', '2026-12-25'],
+    ['after midnight in India', '2026-12-24T18:30:00.000Z', '2026-12-25'],
+    ['with an offset', '2026-12-25T00:10:00+05:30', '2026-12-25'],
+    ['almost 8 days', '2026-12-19T06:01:00Z', '2026-12-19'],
+    ['over 8 days', '2026-12-19T05:59:00Z', '2026-12-27'],
+    ['a clock that runs 2 minutes fast', '2026-12-27T06:02:00Z', '2026-12-27'],
+    ['tomorrow', '2026-12-28T06:00:00Z', '2026-12-27'],
+    ['no offset', '2026-12-25T10:00:00', '2026-12-27'],
+    ['nonsense', 'yesterday', '2026-12-27'],
+  ])('%s', async (_name, capturedAt, day) => expect(await dayUsed(capturedAt)).toBe(day));
+});
+
+describe('extract: time', () => {
+  const timed = async (run: () => Promise<void>) => {
+    vi.useFakeTimers();
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  it('a reservation that comes too late is given back', () => timed(async () => {
+    const later: Promise<unknown>[] = [];
+    const { deps, go } = setup({
+      later: (work: Promise<void>) => void later.push(work),
+      reserve: () => new Promise((done) => setTimeout(() => done({ ok: true, maxVoiceSeconds: 60, allowStrong: false, usage: usage(8) }), 20_500)),
+    });
+    const answer = go(photo());
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await answer).toMatchObject({ ok: false, code: 'ai_unavailable' });
+    expect(deps.finish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all(later);
+    expect(later).toHaveLength(1);
+    expect(deps.finish).toHaveBeenCalledExactlyOnceWith(ID, expect.objectContaining({ outcome: 'failed', costPaise: 0, errorCode: 'ai_unavailable' }));
+    expect(deps.ask).not.toHaveBeenCalled();
+  }));
+  it('a late refusal or a late error gives nothing back', () => timed(async () => {
+    for (const settle of [() => Promise.resolve({ ok: false, code: 'limit_reached' } as Reservation), () => Promise.reject(new Error())]) {
+      const later: Promise<unknown>[] = [];
+      const { deps, go } = setup({ later: (work: Promise<void>) => void later.push(work), reserve: () => new Promise((done) => setTimeout(done, 20_500)).then(settle) });
+      const answer = go(photo());
+      await vi.advanceTimersByTimeAsync(21_000);
+      await answer;
+      await Promise.all(later);
+      expect(deps.finish).not.toHaveBeenCalled();
+    }
+  }));
+  it('speech that hangs stops in time for the clock', () => timed(async () => {
+    const { deps, go } = setup({ speech: { name: 's', paisePerSecond: 1, transcribe: () => new Promise(() => {}) } });
+    const start = Date.now();
+    const done = go(voice(5)).then(() => Date.now() - start);
+    await vi.advanceTimersByTimeAsync(57_000);
+    expect(await done).toBeLessThanOrEqual(38_000);
+    expect(deps.finish).toHaveBeenCalledTimes(1);
+  }));
+  it('matching that finds the time used up confirms nothing, and finish still runs', async () => {
+    let now = 0;
+    const { deps } = setup({ now: () => now, lookups: async () => ({ ...emptyLookups(), contacts: list({ id: 'c1', label: 'Ganesh Store', person: null, phone: null }), products: list({ id: 'p1', name: 'Parle G 100g', sku: null }) }) });
+    vi.mocked(deps.ask!).mockImplementation(async () => {
+      now = 55_100;
+      return reply(ORDER);
+    });
+    const answer = await extract(photo(), deps, 0);
+    if (!answer.ok || answer.result.recordType !== 'order') throw new Error('no order');
+    expect(answer.result.lines[0].product.status).not.toBe('matched');
+    expect(answer.result.lines[0].quantity.value).toBe(5);
+    expect(deps.finish).toHaveBeenCalledTimes(1);
   });
 });
 

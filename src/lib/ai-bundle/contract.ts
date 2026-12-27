@@ -43,6 +43,10 @@ export interface AiExtractRequest {
   recordType: AiRecordType;
   kind: AiKind;
   language: AiLanguage;
+  /** When the photo or recording was made, ISO 8601 with an offset or Z. It can wait on
+   *  the phone for days without internet, and "today" in it means that day. The server
+   *  uses its own clock when this is missing, in the future or older than 8 days. */
+  capturedAt?: string;
   media: { mimeType: string; base64: string };
 }
 

@@ -28,15 +28,16 @@ function adtsFrame({ mpeg2 = false, rateIndex = 8, size = 40, crc = false, block
 const adts = (n: number, o = {}) => Buffer.concat(Array.from({ length: n }, () => adtsFrame(o)));
 const voice = (b: Uint8Array) => openMedia('voice', b64(b)) as Voice;
 
-interface WavOptions { rate?: number; channels?: number; bits?: number; tag?: number; dataSize?: number; before?: Buffer[]; after?: Buffer[] }
+interface WavOptions { rate?: number; channels?: number; bits?: number; tag?: number; dataSize?: number; before?: Buffer[]; after?: Buffer[]; /** The format inside WAVE_FORMAT_EXTENSIBLE. */ real?: number }
 function chunk(id: string, body: Buffer, size = body.length): Buffer {
   const h = Buffer.alloc(8);
   h.write(id, 0, 'latin1');
   h.writeUInt32LE(size, 4);
   return Buffer.concat([h, body, Buffer.alloc(body.length % 2)]);
 }
-function wav(pcm: Buffer, { rate = 8000, channels = 1, bits = 16, tag = 1, dataSize, before = [], after = [] }: WavOptions = {}): Buffer {
-  const fmt = Buffer.alloc(16);
+function wav(pcm: Buffer, { rate = 8000, channels = 1, bits = 16, tag = 1, dataSize, before = [], after = [], real }: WavOptions = {}): Buffer {
+  const fmt = Buffer.alloc(real === undefined ? 16 : 40);
+  if (real !== undefined) fmt.writeUInt16LE(real, 24);
   fmt.writeUInt16LE(tag, 0);
   fmt.writeUInt16LE(channels, 2);
   fmt.writeUInt32LE(rate, 4);
@@ -101,14 +102,29 @@ describe('ADTS AAC', () => {
       expect(v.split()[0].bytes.length).toBe(200);
     }
   });
-  it('refuses a wrong sync, MP3, a mixed rate, an impossible length and no whole frame', () => {
+  it.each([
+    ['zeros', Buffer.alloc(64)], ['a tag at the end', Buffer.concat([Buffer.from('TAG'), Buffer.alloc(125)])],
+    ['another rate', adts(2, { rateIndex: 4 })], ['an impossible length', Buffer.from([0xff, 0xf1, 0x60, 0x40, 0, 0x1f, 0xfc, 0, 0])],
+  ])('after good frames, %s end the file', (_name, junk) => {
+    const v = voice(Buffer.concat([adts(5), junk]));
+    expect(v.seconds).toBeCloseTo(0.32);
+    expect(Buffer.concat(v.split().map((p) => p.bytes)).equals(adts(5))).toBe(true);
+  });
+  it('skips an ID3 header, and does not send it on', () => {
+    const id3 = Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 1, 2]), Buffer.alloc(130, 0xff)]);
+    const v = voice(Buffer.concat([id3, adts(5)]));
+    expect(v.seconds).toBeCloseTo(0.32);
+    expect(Buffer.from(v.split()[0].bytes).equals(adts(5))).toBe(true);
+    expect(code(() => voice(id3))).toBe('bad_media');
+  });
+  it('refuses a wrong first sync, MP3, an impossible length and no whole frame', () => {
     const wrong = adts(5);
-    wrong[80] = 0;
+    wrong[0] = 0;
     const mp3 = adts(3);
     mp3[1] = 0xfb;
     const short = adts(3);
     short.set([0x40, 0, 0xbf], 3);
-    for (const file of [wrong, mp3, short, Buffer.concat([adts(2), adts(2, { rateIndex: 4 })]), adtsFrame().subarray(0, 30), adts(3, { rateIndex: 14 })]) {
+    for (const file of [wrong, mp3, short, adtsFrame().subarray(0, 30), adts(3, { rateIndex: 14 })]) {
       expect(code(() => voice(file))).toBe('bad_media');
     }
   });
@@ -137,6 +153,15 @@ describe('WAV', () => {
     expect(voice(wav(noise(3), { channels: 2 })).seconds).toBeCloseTo(1.5);
     const v = voice(wav(noise(3), { before: [chunk('FLLR', Buffer.alloc(4001))], after: [chunk('LIST', Buffer.alloc(500))] }));
     expect(v.seconds).toBeCloseTo(3);
+  });
+  it('knows WAVE_FORMAT_EXTENSIBLE by the format inside it', () => {
+    expect(voice(wav(noise(3), { tag: 0xfffe, real: 1 })).seconds).toBeCloseTo(3);
+    expect(code(() => voice(wav(noise(3), { tag: 0xfffe, real: 3 })))).toBe('bad_media');
+  });
+  it('accepts an odd chunk with and without its padding byte', () => {
+    const odd = chunk('LIST', Buffer.alloc(27, 65));
+    expect(voice(wav(noise(3), { before: [odd] })).seconds).toBeCloseTo(3);
+    expect(voice(wav(noise(3), { before: [odd.subarray(0, -1)] })).seconds).toBeCloseTo(3);
   });
   it.each([0, 0xffffffff, 99_999_999])('reads to the end when the data size says %d', (dataSize) => {
     expect(voice(wav(noise(3), { dataSize })).seconds).toBeCloseTo(3);

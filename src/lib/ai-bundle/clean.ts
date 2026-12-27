@@ -32,29 +32,43 @@ export function cleanText(raw: RawField, max: number): AiField<string> {
   return { value: text, sure: raw.sure };
 }
 
+/** What people write before the ten digits, alone or together: 0091, 91, 0, 910. */
+const DIAL_PREFIX = /^(?:0091|091|91)?0?(?=[1-9]\d{9}$)/;
+
 /** Ten digits, or null when it is not an Indian mobile or landline number. */
 export function tenDigits(text: string): string | null {
-  let digits = asciiDigits(text).replace(/\D/g, '');
-  if (digits.length === 14 && digits.startsWith('0091')) digits = digits.slice(4);
-  else if (digits.length === 13 && digits.startsWith('091')) digits = digits.slice(3);
-  else if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  const digits = asciiDigits(text).replace(/\D/g, '').replace(DIAL_PREFIX, '');
   return /^[1-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+/** The first number of two that were written one after the other. */
+function firstOfTwo(digits: string): string | null {
+  for (const length of [10, 11, 12, 13]) {
+    const one = tenDigits(digits.slice(0, length));
+    const start = digits.length - 10;
+    if (one && /^[6-9]/.test(one) && start >= length && !(length === 10 && /^91/.test(one) && digits.length >= 22)) return one;
+  }
+  return null;
 }
 
 export function cleanPhone(raw: RawField): AiField<string> {
   const { value, sure } = cleanText(raw, 60);
   if (!value) return nothing;
-  const whole = tenDigits(value);
-  // A foreign number that starts with + is not an Indian one, whatever its length.
-  const foreign = /^\+(?!\s*91)/.test(value);
-  if (whole && !foreign) return { value: whole, sure };
-  // Two numbers in one field: the first good one, but the person looks.
-  for (const piece of value.split(/[/,;|&]|\bor\b/i)) {
-    const one = tenDigits(piece);
-    if (one && !foreign) return { value: one, sure: false };
-  }
   const digits = asciiDigits(value).replace(/\D/g, '');
+  // A foreign number that starts with + is not an Indian one, whatever its length.
+  const foreign = /^\(?\+(?!\s*91)/.test(value);
+  const whole = foreign ? null : tenDigits(value);
+  // 91 and eight digits: a real number of ten, or +91 and a number with two missing.
+  if (whole) return { value: whole, sure: sure && !(digits.length === 10 && digits.startsWith('91')) };
+  if (!foreign) {
+    // Two numbers in one field: the first good one, but the person looks.
+    for (const piece of value.split(/[/,;|&]|\bor\b/i)) {
+      const one = tenDigits(piece);
+      if (one) return { value: one, sure: false };
+    }
+    const first = firstOfTwo(digits);
+    if (first) return { value: first, sure: false };
+  }
   if (digits.length < 5 || digits.length > 15) return nothing;
   return { value: (foreign ? '+' : '') + digits, sure: false };
 }
@@ -71,15 +85,27 @@ export function cleanPincode(raw: RawField): AiField<string> {
   return /^[1-9]\d{5}$/.test(digits) ? { value: digits, sure } : nothing;
 }
 
-/** A plain or Indian or western grouped number. Anything else is null: "1,5" could
- *  be 1.5 or 15, and guessing between the two is how a wrong amount gets in. */
+/** "1/2", "1 1/2". Only fractions that are really used for sizes and amounts: 40/2 is
+ *  the name of a thread and 6/2 the name of a cable. Otherwise null. */
+export function commonFraction(text: string): number | null {
+  const m = /^(?:(\d+)\s+)?(\d+)\/(2|3|4|8|16|32)$/.exec(text.trim());
+  if (!m || Number(m[2]) === 0 || Number(m[2]) >= Number(m[3])) return null;
+  return Number(m[1] ?? 0) + Number(m[2]) / Number(m[3]);
+}
+
+/** A plain, Indian grouped or western grouped number. Anything else is null: "1,5"
+ *  could be 1.5 or 15, and guessing between the two is how a wrong amount gets in. */
 export function parseNumber(text: string): number | null {
   const bare = asciiDigits(text)
-    .replace(/(₹|\brs\b\.?|\binr\b|\brupees?\b)/gi, ' ')
-    .replace(/(\/-|\/=)\s*$/, '')
-    .replace(/\bonly\b/i, '')
+    .toLowerCase()
+    .trim()
+    .replace(/^(₹|(rs|inr|rupees?)\b\.?|(rs|inr)\.?(?=\s*[\d.]))\s*/, '')
+    .replace(/\s*\bonly\W*$/, '')
+    // The ways to close an amount on an Indian bill: 5000/-  5000/=  5000=00  5000-
+    .replace(/\s*(\/[-=]|=00|=|\.?-)$/, '')
+    .replace(/\s*(₹|(rs|inr|rupees?)\.?)$/, '')
     .trim();
-  if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3})(\.\d+)?$/.test(bare)) return null;
+  if (!/^(\d+|\d{1,2}(,\d{2})*,\d{3}|\d{1,3}(,\d{3})+)?(\.\d+)?$/.test(bare) || !/\d/.test(bare)) return null;
   const n = Number(bare.replace(/,/g, ''));
   return Number.isFinite(n) ? n : null;
 }
@@ -95,7 +121,9 @@ export function cleanAmount(raw: RawField): AiField<number> {
 
 export function cleanQuantity(raw: RawField): AiField<number> {
   const { value, sure } = cleanText(raw, 40);
-  const n = value === null ? null : parseNumber(value);
+  if (value === null) return nothing;
+  const written = asciiDigits(value).replace(/([½⅓⅔¼¾⅛⅜⅝⅞])/g, ' $1').normalize('NFKC').replace(/\s*\u2044\s*/g, '/');
+  const n = parseNumber(value) ?? commonFraction(written);
   if (n === null) return nothing;
   const quantity = Math.round(n * 1000) / 1000;
   if (quantity <= 0 || quantity > MAX_QUANTITY) return nothing;

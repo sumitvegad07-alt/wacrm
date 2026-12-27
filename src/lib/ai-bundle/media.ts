@@ -66,6 +66,14 @@ export function openMedia(kind: AiKind, base64: string): Media {
   return openAdts(bytes);
 }
 
+/** Where the sound starts: some recorders put an ID3 tag in front of it. */
+function afterId3(b: Buffer): number {
+  if (b.length < 10 || ascii(b, 0, 3) !== 'ID3') return 0;
+  // The size is written in 7-bit bytes. Bit 4 of the flags means a footer of 10 more.
+  const size = ((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f);
+  return 10 + size + (b[5] & 0x10 ? 10 : 0);
+}
+
 function ascii(bytes: Buffer, from: number, to: number): string {
   return bytes.toString('latin1', from, to);
 }
@@ -95,22 +103,22 @@ interface Frame {
 function openAdts(b: Buffer): Voice {
   const frames: Frame[] = [];
   let rate = 0;
-  let at = 0;
+  let at = afterId3(b);
   let samples = 0;
 
-  // Fewer than 7 bytes left is a cut-off header: the recorder was stopped mid-frame.
+  // The first frame must be right. After that, whatever is no frame ends the sound:
+  // zeros or a tag at the end are no reason to lose a whole voice note. Fewer than 7 bytes left is a cut-off header: the recorder was stopped mid-frame.
   while (at + 7 <= b.length) {
     // 12 sync bits, then the MPEG version bit (either is fine), then a layer of 00.
     // Anything else is not AAC. MP3 has the same sync but another layer.
-    if (b[at] !== 0xff || (b[at + 1] & 0xf6) !== 0xf0) throw bad();
+    if (b[at] !== 0xff || (b[at + 1] & 0xf6) !== 0xf0) break;
     const frameRate = SAMPLE_RATES[(b[at + 2] >> 2) & 0x0f];
-    if (!frameRate || (rate && frameRate !== rate)) throw bad();
-    rate = frameRate;
+    if (!frameRate || (rate && frameRate !== rate)) break;
 
     const headerBytes = b[at + 1] & 1 ? 7 : 9;
     const length = ((b[at + 3] & 0x03) << 11) | (b[at + 4] << 3) | (b[at + 5] >> 5);
-    if (length <= headerBytes) throw bad();
-    if (at + length > b.length) break; // cut-off last frame
+    if (length <= headerBytes || at + length > b.length) break; // cut-off last frame
+    rate = frameRate;
 
     const frameSamples = 1024 * ((b[at + 6] & 0x03) + 1);
     frames.push({ start: at, end: at + length, samples: frameSamples });
@@ -152,6 +160,7 @@ function openAdts(b: Buffer): Voice {
 
 const PCM = 1;
 const EXTENSIBLE = 0xfffe;
+const WAV_CHUNKS = new Set(['fmt ', 'data', 'LIST', 'fact', 'FLLR', 'JUNK', 'bext', 'id3 ']);
 
 function openWav(b: Buffer): Voice {
   if (b.length < 12 || ascii(b, 8, 12) !== 'WAVE') throw bad();
@@ -189,6 +198,8 @@ function openWav(b: Buffer): Voice {
       if (format || size === 0 || end === b.length) break;
     }
     at = body + size + (size % 2);
+    // Some writers forget the padding byte after an odd chunk.
+    if (size % 2 && WAV_CHUNKS.has(ascii(b, at - 1, at + 3))) at -= 1;
   }
   if (!format || !data) throw bad();
 

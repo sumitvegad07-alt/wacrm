@@ -75,6 +75,14 @@ describe('who is it', () => {
     expect((await post()).status).toBe(401);
     expect((await get()).status).toBe(401);
   });
+  it('is asked before the body is read', async () => {
+    h.header = null;
+    const request = new Request('http://x/api/ai/extract', { method: 'POST', body: body(), headers: { 'content-length': '9000000' } });
+    const read = vi.spyOn(request, 'text');
+    expect((await (await import('./extract/route')).POST(request)).status).toBe(401);
+    expect(read).not.toHaveBeenCalled();
+    expect(request.bodyUsed).toBe(false);
+  });
   it('503, not 401, when the sign-in service is down', async () => {
     h.getUser.mockResolvedValue({ data: { user: null }, error: { status: 0, name: 'AuthRetryableFetchError' } });
     expect((await post()).status).toBe(503);

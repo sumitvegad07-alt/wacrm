@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { AiField, AiRecordType } from './contract';
 import { cleanRecord, type CleanRecord } from './clean';
-import { MIN_MODEL_MS, withDeadline } from './deadline';
+import { DeadlineError, MIN_MODEL_MS, withDeadline } from './deadline';
 import type { Photo } from './media';
 import { modelCostPaise, modelIds } from './models';
 import { indiaDate, systemPrompt, userPrompt } from './prompts';
@@ -13,7 +13,12 @@ import { RAW_SCHEMAS } from './schemas';
 
 const FIRST_TIMEOUT_MS = 25_000;
 const STRONG_TIMEOUT_MS = 30_000;
-const MAX_TOKENS = 8000;
+/** Room for 100 order lines and the model's own thinking. */
+const MAX_TOKENS = 16_000;
+/** For a call whose real figures never came back: a phone photo, and the answer schema. */
+const PHOTO_TOKENS = 1600;
+const SCHEMA_TOKENS = 500;
+const CHARACTERS_PER_TOKEN = 3.5;
 
 export interface Question {
   model: string;
@@ -85,13 +90,14 @@ export interface ReadInput {
   allowStrong: boolean;
   /** No model answer is waited for after this moment. */
   deadline: number;
+  /** When the photo or recording was made: the day that "today" in it means. */
+  madeAt: Date;
 }
 
 export async function readRecord(input: ReadInput, ask: AskClaude, now: () => number = Date.now, models = modelIds()): Promise<ReadResult> {
   const { recordType, photo, transcript } = input;
-  const at = new Date(now());
   const system = systemPrompt(recordType);
-  const text = userPrompt(photo ? 'photo' : 'voice', transcript, at);
+  const text = userPrompt(photo ? 'photo' : 'voice', transcript, input.madeAt);
   const spend: ReadSpend = { model: null, strong: false, inputTokens: 0, outputTokens: 0, costPaise: 0 };
   let answered = false;
 
@@ -103,7 +109,13 @@ export async function readRecord(input: ReadInput, ask: AskClaude, now: () => nu
     try {
       // The SDK sleeps between tries without looking at the signal, so the clock is ours.
       answer = await withDeadline(ask({ model, recordType, system, text, photo, timeoutMs }), now() + timeoutMs, now);
-    } catch {
+    } catch (e) {
+      if (isTimeout(e)) {
+        // The question was sent and is billed, although no figures came back.
+        const tokens = Math.ceil((system.length + text.length) / CHARACTERS_PER_TOKEN) + SCHEMA_TOKENS + (photo ? PHOTO_TOKENS : 0);
+        spend.inputTokens += tokens;
+        spend.costPaise += modelCostPaise(model, tokens, 0);
+      }
       return null;
     }
     answered = true;
@@ -112,7 +124,7 @@ export async function readRecord(input: ReadInput, ask: AskClaude, now: () => nu
     spend.costPaise += modelCostPaise(model, answer.inputTokens, answer.outputTokens);
     // Refusal, cut off, schema not met, or a reason that does not exist yet: no answer.
     if (answer.stopReason !== 'end_turn' || answer.text === null) return null;
-    return parse(recordType, answer.text, indiaDate(at));
+    return parse(recordType, answer.text, indiaDate(input.madeAt));
   };
 
   const first = await call(models.first, FIRST_TIMEOUT_MS);
@@ -122,12 +134,16 @@ export async function readRecord(input: ReadInput, ask: AskClaude, now: () => nu
   if (input.allowStrong && strongFits && !(best && mainFieldsClear(best))) {
     spend.strong = true;
     const second = await call(models.strong, STRONG_TIMEOUT_MS);
-    if (second && hasAnything(second) && (!best || hasMain(second) || !hasMain(best))) best = second;
+    if (second && hasAnything(second) && (!best || mainCount(second) >= mainCount(best))) best = second;
     else if (best) spend.model = models.first;
   }
 
   if (best) return { ...spend, ok: true, record: best };
   return { ...spend, ok: false, code: answered ? 'unreadable' : 'ai_unavailable' };
+}
+
+function isTimeout(e: unknown): boolean {
+  return e instanceof DeadlineError || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError;
 }
 
 function parse(recordType: AiRecordType, text: string, today: string): CleanRecord | null {
@@ -160,8 +176,11 @@ function mainFields(r: CleanRecord): AnyField[] {
   }
 }
 
-function hasMain(r: CleanRecord): boolean {
-  return mainFields(r).some((f) => f.value !== null);
+/** For an order: how many lines have a product. An answer with fewer lost some. For
+ *  the others only whether there is a main field: one good name beats two bad ones. */
+function mainCount(r: CleanRecord): number {
+  const read = mainFields(r).filter((f) => f.value !== null).length;
+  return r.recordType === 'order' || r.recordType === 'quotation' ? read : Math.min(read, 1);
 }
 
 /** At least one main field was read, and none of those read is in doubt. A field that
@@ -180,7 +199,7 @@ export function hasAnything(r: CleanRecord): boolean {
   switch (r.recordType) {
     case 'order':
     case 'quotation':
-      return hasMain(r) || r.values.party.value !== null || r.values.partyPhone.value !== null;
+      return mainCount(r) > 0 || r.values.party.value !== null || r.values.partyPhone.value !== null;
     case 'expense':
       return [r.values.amount, r.values.expenseType, r.values.date].some((f) => f.value !== null);
     case 'payment':

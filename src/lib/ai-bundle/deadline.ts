@@ -20,8 +20,15 @@ export const BUDGET = {
   models: 52_000,
   /** The customer and product lists. They load beside the models. */
   lookups: 53_000,
+  /** Matching the names stops here, or MAX_MATCH_MS after it began. */
+  match: 55_000,
   finish: 57_000,
 } as const;
+
+/** Matching is ordinary computing that nothing can interrupt, so it watches the clock
+ *  itself. 20,000 products and 100 lines take one to two seconds; past the limit the
+ *  names that are left are offered as a choice or not at all. */
+export const MAX_MATCH_MS = 4_000;
 
 /** Not worth starting a model call with less time than this. */
 export const MIN_MODEL_MS = 6_000;

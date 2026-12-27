@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AI_RECORD_TYPES, type AiRecordType } from './contract';
+import { DeadlineError } from './deadline';
 import type { Photo } from './media';
 import { modelCostPaise, modelIds } from './models';
 import { indiaDate, systemPrompt, userPrompt } from './prompts';
@@ -9,6 +10,11 @@ import { askWith, claudeFromEnv, readRecord, type Answer, type AskClaude, type R
 
 const NOW = Date.parse('2026-12-27T06:00:00Z');
 const now = () => NOW;
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 const f = (value: string | null, sure = value !== null) => ({ value, sure });
 const photo: Photo = { kind: 'photo', mimeType: 'image/png', base64: 'AAAA' };
 const line = (p: string | null, q: string | null, sure = true) => ({ product: f(p, sure), quantity: f(q), unit: f('box') });
@@ -25,7 +31,7 @@ function run(recordType: AiRecordType, answers: (Answer | Error)[], o: Partial<R
     if (next instanceof Error) throw next;
     return next;
   });
-  return { ask, result: readRecord({ recordType, photo, transcript: null, allowStrong: true, deadline: NOW + 50_000, ...o }, ask, now, models) };
+  return { ask, result: readRecord({ recordType, photo, transcript: null, allowStrong: true, deadline: NOW + 50_000, madeAt: new Date(NOW), ...o }, ask, now, models) };
 }
 const FIRST = modelCostPaise(models.first, 1000, 100);
 const STRONG = modelCostPaise(models.strong, 1000, 100);
@@ -55,7 +61,7 @@ describe('when the strong model is asked', () => {
   it.each([
     ['nothing found', 'order', answer(order([]))],
     ['party but no lines', 'order', answer(order([], 'Ganesh'))],
-    ['unsure product', 'quotation', answer(order([line('Parle G', '5'), line('Soap', '1', false)]))],
+    ['unsure product', 'quotation', answer(order([line('Soap', '1', false)]))],
     ['missing quantity', 'order', answer(order([line('Parle G', null)]))],
     ['unsure amount', 'expense', answer(expense('350', false))],
     ['amount that is no number', 'expense', answer(expense('3S0'))],
@@ -101,6 +107,38 @@ describe('what is used and counted', () => {
     const r = await run('order', [answer(order([line('Soap', null)])), answer(order([], 'Ganesh'))]).result;
     expect(r).toMatchObject({ ok: true, record: { values: { lines: [{ product: { value: 'Soap' } }] } } });
   });
+  it.each([
+    ['order', 12, 1, 12], ['quotation', 3, 2, 3], ['order', 2, 2, 2], ['order', 2, 5, 5],
+  ] as const)('%s: %d lines, then %d from the strong one, gives %d', async (type, first, second, kept) => {
+    const lines = (n: number, sure: boolean) => answer(order(Array.from({ length: n }, (_, i) => line(`P${i}`, '1', sure))));
+    const r = await run(type, [lines(first, false), lines(second, true)]).result;
+    if (!r.ok || !('lines' in r.record.values)) throw new Error('no order');
+    expect(r.record.values.lines).toHaveLength(kept);
+    expect(r.model).toBe(second < first ? models.first : models.strong);
+  });
+  it('a line without a product is not counted as one', async () => {
+    const r = await run('order', [answer(order([line('Soap', '1', false), line('Oil', '1')])), answer(order([line('Soap', '1'), line(null, '1')]))]).result;
+    expect(r).toMatchObject({ model: models.first });
+  });
+  it('a call that timed out is paid for with an estimate, one that was refused is not', async () => {
+    for (const late of [new DeadlineError(), new Anthropic.APIUserAbortError(), new Anthropic.APIConnectionTimeoutError()]) {
+      const r = await run('expense', [late, new Error('529')]).result;
+      expect(r).toMatchObject({ ok: false, code: 'ai_unavailable', outputTokens: 0 });
+      expect(r.inputTokens).toBeGreaterThan(1500);
+      expect(r.inputTokens).toBeLessThan(6000);
+      expect(r.costPaise).toBeCloseTo(modelCostPaise(models.first, r.inputTokens, 0));
+    }
+    const voice = await run('expense', [new DeadlineError()], { photo: null, transcript: 'x', allowStrong: false }).result;
+    expect(voice.inputTokens).toBeGreaterThan(300);
+    expect(voice.inputTokens).toBeLessThan(2500);
+  });
+  it('"today" is the day it was made, in the question and in the date rule', async () => {
+    const bill = { ...expense('350'), date: f('2026-12-24') };
+    const { ask, result } = run('expense', [answer(bill)], { madeAt: new Date('2026-12-22T19:00:00Z') });
+    // Made on the 23rd in India: a bill of the 24th cannot be right.
+    expect(await result).toMatchObject({ record: { values: { date: { value: null } } } });
+    expect(ask.mock.calls[0][0].text).toContain('Wednesday, 2026-12-23');
+  });
   it('an unreadable photo is unreadable, a dead service is unavailable', async () => {
     expect(await run('order', [answer(order([])), answer(order([]))]).result).toMatchObject({ ok: false, code: 'unreadable', inputTokens: 2000 });
     expect(await run('order', [new Error(), new Error()]).result).toMatchObject({ ok: false, code: 'ai_unavailable', inputTokens: 0, costPaise: 0 });
@@ -118,7 +156,7 @@ describe('what is used and counted', () => {
   it('does not wait for a call that ignores its limit', async () => {
     vi.useFakeTimers({ now: NOW });
     try {
-      const result = readRecord({ recordType: 'order', photo, transcript: null, allowStrong: true, deadline: NOW + 40_000 }, () => new Promise(() => {}), Date.now, models);
+      const result = readRecord({ recordType: 'order', photo, transcript: null, allowStrong: true, deadline: NOW + 40_000, madeAt: new Date(NOW) }, () => new Promise(() => {}), Date.now, models);
       await vi.advanceTimersByTimeAsync(40_000);
       expect(await result).toMatchObject({ ok: false, code: 'ai_unavailable', strong: true });
     } finally {
@@ -138,16 +176,37 @@ describe('the request', () => {
     expect(await ask({ model: 'm', recordType, system: 's', text: 't', photo, timeoutMs: 9000 })).toEqual({ stopReason: 'end_turn', text: '{}', inputTokens: 7, outputTokens: 3 });
     const [body, options] = create.mock.calls[0] as [Record<string, unknown>, Record<string, unknown>];
     expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system']);
-    expect(body.max_tokens).toBe(8000);
+    expect(body.max_tokens).toBe(16_000);
     expect(body.messages).toEqual([{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
       { type: 'text', text: 't' },
     ] }]);
     expect(options.timeout).toBe(9000);
+    expect(options.signal).toBeInstanceOf(AbortSignal);
     const config = body.output_config as { effort: string; format: { type: string; schema: unknown } };
     expect([config.effort, config.format.type]).toEqual(['medium', 'json_schema']);
     checkSchema(config.format.schema);
     expect(JSON.stringify(config.format.schema)).not.toMatch(/price|"nullable"|maxLength/i);
+  });
+  it('stops the call itself when the time is over', async () => {
+    let signal: AbortSignal | undefined;
+    const create = async (_body: unknown, options: { signal?: AbortSignal }) => {
+      signal = options.signal;
+      return { stop_reason: 'end_turn', content: [], usage: { input_tokens: 1, output_tokens: 1 } };
+    };
+    await askWith({ messages: { create } } as unknown as Anthropic)({ model: 'm', recordType: 'expense', system: 's', text: 't', photo: null, timeoutMs: 20 });
+    expect(signal!.aborted).toBe(false);
+    await vi.waitFor(() => expect(signal!.aborted).toBe(true));
+  });
+  it('tries twice at most, and prints nothing even when the SDK is told to', async () => {
+    vi.stubEnv('ANTHROPIC_LOG', 'debug');
+    const printed = (['debug', 'log', 'info', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    const fetched = vi.fn(async () => new Response('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', { status: 529, headers: { 'retry-after-ms': '1' } }));
+    vi.stubGlobal('fetch', fetched);
+    const ask = claudeFromEnv({ ANTHROPIC_API_KEY: 'k' })!;
+    await expect(ask({ model: 'm', recordType: 'expense', system: 's', text: 'secret', photo, timeoutMs: 4000 })).rejects.toThrow();
+    expect(fetched).toHaveBeenCalledTimes(2);
+    for (const p of printed) expect(p).not.toHaveBeenCalled();
   });
   it('needs a key', () => {
     expect(claudeFromEnv({})).toBeNull();

@@ -1,6 +1,7 @@
 // POST /api/ai/extract: reads one photo or voice note and answers with suggestions
 // for a form. Saves nothing. See docs/superpowers/specs/2026-12-27-ai-bundle-design.md.
 
+import { after } from 'next/server';
 import { serviceClient } from '@/lib/auth/superadmin';
 import { identifyCaller } from '@/lib/ai-bundle/caller';
 import { AI_MAX_MEDIA_BYTES } from '@/lib/ai-bundle/contract';
@@ -48,6 +49,7 @@ export async function POST(request: Request): Promise<Response> {
           finish: (requestId, input) => finish(service, { accountId, requestId }, input),
           lookups: (recordType) => loadLookups(client, accountId, recordType),
           log: logCode,
+          later: (work) => after(work),
           now: Date.now,
         },
         startedAt,

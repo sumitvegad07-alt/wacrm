@@ -14,6 +14,13 @@ describe('phone', () => {
     expect(cleanPhone(f(t))).toEqual({ value, sure: false });
   });
   it('takes the first of two numbers, unsure', () => expect(cleanPhone(f('98250 12345 / 98250 54321'))).toEqual({ value: '9825012345', sure: false }));
+  it.each([['+91 0 98250 12345', '9825012345'], ['+91 079 2640 1234', '7926401234'], ['91 91982 50123', '9198250123']])('%s', (t, value) => {
+    expect(cleanPhone(f(t))).toEqual({ value, sure: true });
+  });
+  it.each(['98250 12345 98250 54321', '+91-9825012345, 9825054321', '919825012345 919825054321', '9825012345 079-26401234'])('two numbers: %s', (t) => {
+    expect(cleanPhone(f(t))).toEqual({ value: '9825012345', sure: false });
+  });
+  it('91 and eight digits may be a number with two missing', () => expect(cleanPhone(f('9198250123'))).toEqual({ value: '9198250123', sure: false }));
   it.each([null, '', 'none', '123'])('%s is nothing', (t) => expect(cleanPhone(f(t))).toEqual(none));
   it('stays unsure when the model was', () => expect(cleanPhone(f('9825012345', false)).sure).toBe(false));
 });
@@ -24,18 +31,24 @@ it('email', () => {
 });
 it('pincode', () => {
   expect(cleanPincode(f('380 008'))).toEqual({ value: '380008', sure: true });
+  expect(cleanPincode(f('380008', false))).toEqual({ value: '380008', sure: false });
   for (const t of ['38008', '3800081', '012345', 'x']) expect(cleanPincode(f(t))).toEqual(none);
 });
 
 describe('amount', () => {
-  it.each([['350', 350], ['₹1,50,000.00', 150000], ['Rs. 5,000/-', 5000], ['1,234,567', 1234567], ['12.5', 12.5], ['૩૫૦', 350], ['INR 99.99', 99.99], ['5000 only', 5000]])('%s', (t, value) => {
+  it.each([['350', 350], ['₹1,50,000.00', 150000], ['Rs. 5,000/-', 5000], ['1,234,567', 1234567], ['12.5', 12.5], ['૩૫૦', 350], ['INR 99.99', 99.99], ['5000 only', 5000],
+    ['Rs. 1,50,000/- only', 150000], ['Rs5000', 5000], ['INR5000', 5000], ['5000=00', 5000], ['5,000-', 5000], ['5000/=', 5000], ['5000 Rs.', 5000], ['.5', 0.5]])('%s', (t, value) => {
     expect(cleanAmount(f(t))).toEqual({ value, sure: true });
   });
   it.each(['0', '-5', '1,5', '1.2.3', '5k', 'NaN', 'Infinity', '1e5', '99999999999', '0.001', '5 000 000 x'])('%s is nothing', (t) => expect(cleanAmount(f(t))).toEqual(none));
+  it('stays unsure when the model was', () => expect(cleanAmount(f('350', false))).toEqual({ value: 350, sure: false }));
   it('rounds to paise and says please check', () => expect(cleanAmount(f('12.345'))).toEqual({ value: 12.35, sure: false }));
 });
 it('quantity', () => {
   expect(cleanQuantity(f('2.5'))).toEqual({ value: 2.5, sure: true });
+  expect(cleanQuantity(f('2.5', false))).toEqual({ value: 2.5, sure: false });
+  for (const [t, value] of [['1/2', 0.5], ['½', 0.5], ['.5', 0.5], ['1½', 1.5], ['1 1/2', 1.5], ['1\u20442', 0.5], ['3/4', 0.75]] as const) expect(cleanQuantity(f(t))).toEqual({ value, sure: true });
+  for (const t of ['40/2', '6/2', '1/0', '0/2', '5/7'])  expect(cleanQuantity(f(t))).toEqual(none);
   for (const t of ['0', '-1', 'five', '5 box']) expect(cleanQuantity(f(t))).toEqual(none);
 });
 

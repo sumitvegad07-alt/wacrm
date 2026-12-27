@@ -9,26 +9,31 @@ import type { Loaded, PartyRow, ProductRow, TypeRow } from './match';
 
 export const MAX_LOOKUP_ROWS = 20_000;
 
-/** A list is empty when it was not needed or could not be loaded. */
 export interface Lookups {
   contacts: Loaded<PartyRow>;
   leads: Loaded<PartyRow>;
   products: Loaded<ProductRow>;
   expenseTypes: Loaded<TypeRow>;
   paymentTypes: Loaded<TypeRow>;
-  /** How many of the needed lists could not be loaded, and whether that is all of them. */
-  failed: number;
-  allFailed: boolean;
-}
-
-const EMPTY = { rows: [], partial: false };
-
-export function emptyLookups(allFailed: boolean): Lookups {
-  return { contacts: EMPTY, leads: EMPTY, products: EMPTY, expenseTypes: EMPTY, paymentTypes: EMPTY, failed: 0, allFailed };
+  /** The needed lists that could not be loaded. They are empty and count as partial. */
+  failed: ListName[];
 }
 
 type Row = Record<string, string | null>;
 type ListName = 'contacts' | 'leads' | 'products' | 'expenseTypes' | 'paymentTypes';
+
+const NOT_NEEDED = { rows: [], partial: false };
+const FAILED = { rows: [], partial: true };
+
+export function emptyLookups(): Lookups {
+  return { contacts: NOT_NEEDED, leads: NOT_NEEDED, products: NOT_NEEDED, expenseTypes: NOT_NEEDED, paymentTypes: NOT_NEEDED, failed: [] };
+}
+
+/** When nothing came back in time. */
+export function failedLookups(recordType: AiRecordType): Lookups {
+  const failed = NEEDED[recordType];
+  return { ...emptyLookups(), ...Object.fromEntries(failed.map((name) => [name, FAILED])), failed };
+}
 
 const NEEDED: Record<AiRecordType, ListName[]> = {
   customer: [],
@@ -70,9 +75,8 @@ export async function loadLookups(client: SupabaseClient, accountId: string, rec
 
   const needed = NEEDED[recordType];
   const loaded = await Promise.all(needed.map((name) => lists[name]()));
-  const failed = loaded.filter((l) => l === null).length;
-  const found = Object.fromEntries(needed.map((name, i) => [name, loaded[i] ?? EMPTY]));
-  return { ...emptyLookups(needed.length > 0 && failed === needed.length), ...found, failed };
+  const found = Object.fromEntries(needed.map((name, i) => [name, loaded[i] ?? FAILED]));
+  return { ...emptyLookups(), ...found, failed: needed.filter((_, i) => loaded[i] === null) };
 }
 
 function partyFromContact(r: Row): PartyRow {

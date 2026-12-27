@@ -1,0 +1,142 @@
+// Reads a name into comparable words.
+//
+// Two names are THE SAME only when these words are equal one by one, in order. Only
+// this is forgiven: capital letters, punctuation, spaces, and an equal measure in
+// another unit (500 g, 0.5 kg, 500 gm). Whatever is looser than that lives in `key`,
+// which may suggest a candidate and must never confirm one.
+
+import { asciiDigits, commonFraction } from './clean';
+
+export interface Token {
+  /** What has to be equal. A measure is written in one base unit, behind a mark. */
+  text: string;
+  /** How a word sounds, for finding candidates only. */
+  key: string;
+  /** Numbers and measures are compared apart from words when looking for candidates. */
+  number: boolean;
+  /** A measure's number as written: "100" for "100 g". */
+  written: string;
+}
+
+const UNITS: [words: string, base: string, factor: number][] = [
+  ['quintals?|qtl', 'mg', 100_000_000],
+  ['kgs?|kilos?|kilograms?', 'mg', 1_000_000],
+  ['g|gms?|grams?|grms?', 'mg', 1000],
+  ['mgs?', 'mg', 1],
+  ['mcg', 'mg', 0.001],
+  ['l|lts?|ltrs?|lits?|litres?|liters?', 'ml', 1000],
+  ['mls?|millilitres?|milliliters?', 'ml', 1],
+  ['sq\\.?\\s*mm', 'sqmm', 1],
+  ['mm', 'mm', 1],
+  ['cms?', 'mm', 10],
+  ['m|mtrs?|meters?|metres?', 'mm', 1000],
+  ['inch(?:es)?', 'inch', 1],
+  ['ft|feet|foot', 'ft', 1],
+  ['w|watts?', 'w', 1],
+  ['v|volts?', 'v', 1],
+  ['hp', 'hp', 1],
+  ['pcs?|pieces?|nos', 'pc', 1],
+  ['%|percent', '%', 1],
+];
+const UNIT = UNITS.map(([words]) => words).join('|');
+const UNIT_OF = UNITS.map(([words, base, factor]) => ({ is: new RegExp(`^(?:${words})$`), base, factor }));
+
+const PLAIN_NUMBER = '\\d+(?:\\.\\d+)?';
+/** Not in the middle of a code, a decimal, a fraction or "1,5". */
+const STARTS = '(?<![\\p{L}\\p{M}\\d.,/])';
+const MEASURE = new RegExp(`${STARTS}((?:\\d+\\s+)?\\d+/\\d+|${PLAIN_NUMBER})\\s*(${UNIT})(?![\\p{L}\\p{M}\\d])`, 'gu');
+/** The x in "10x20" and "100g x 12". Any other x is a letter of the name. */
+const TIMES = new RegExp(`${STARTS}(${PLAIN_NUMBER}\\s*(?:${UNIT})?)\\s*[x×*]\\s*(?=\\d)`, 'gu');
+const MARK = '\u0001';
+/** A dot, comma or slash between two digits belongs to the word: 1.5, 1,5, 40/2. */
+const WORDS = /\u0001\S+|[&+]|(?:[\p{L}\p{M}\p{N}]|(?<=\d)[.,/](?=\d))+/gu;
+
+export function readName(text: string): Token[] {
+  const written: string[] = [];
+  const line = asciiDigits(text)
+    .replace(/[\p{Cc}™®©]/gu, ' ')
+    .replace(/([½⅓⅔¼¾⅛⅜⅝⅞])/g, ' $1 ')
+    .normalize('NFKC')
+    .replace(/\u2044/g, '/')
+    .toLowerCase()
+    .replace(/(\d)\s*(?:''|["”″])/g, '$1 inch ')
+    .replace(/(\d)\s*['’′](?!\p{L})/gu, '$1 ft ')
+    .replace(/['’`]/g, '')
+    .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+    // ".5 kg" is half a kilo. In "No.5" the dot ends a word.
+    .replace(/(?<![\p{L}\p{M}\d])\.(?=\d)/gu, '0.')
+    .replace(TIMES, '$1 x ')
+    .replace(TIMES, '$1 x ')
+    .replace(MEASURE, (whole: string, amount: string, unit: string) => {
+      // 5G is a network more often than five grams. Left as written, it only equals itself.
+      if (/^[2-6]g$/.test(whole)) return whole;
+      const n = amount.includes('/') ? commonFraction(amount) : Number(amount);
+      const known = UNIT_OF.find((u) => u.is.test(unit));
+      if (n === null || !known) return whole;
+      written.push(String(n));
+      // 12 digits: enough to keep 1/16 apart from 0.06, too few to show rounding errors.
+      return ` ${MARK}${Number((n * known.factor).toPrecision(12))}${known.base} `;
+    });
+
+  let measures = 0;
+  return (line.match(WORDS) ?? []).map((word) => {
+    if (word.startsWith(MARK)) return { text: word, key: word, number: true, written: written[measures++] };
+    if (/^[\d.,/]+$/.test(word)) return { text: word, key: word, number: true, written: word };
+    return { text: word, key: soundKey(word), number: false, written: '' };
+  });
+}
+
+/** Folds the many ways an Indian word is written in Latin letters. It also folds words
+ *  that are different (Vest and West), which is why it only finds candidates. */
+export function soundKey(word: string): string {
+  if (word === '&') return 'and';
+  if (word === '+') return 'plus';
+  const size = /^([2-9])xl$/.exec(word);
+  if (size) return `${'x'.repeat(Number(size[1]))}l`;
+  if (word.length <= 2 || /^(x+[sl]|[ivx]+)$/.test(word)) return word;
+  const key = word
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/x/g, 'ks')
+    .replace(/sh/g, 's')
+    .replace(/ph/g, 'f')
+    .replace(/([bdgkt])h/g, '$1')
+    .replace(/c(?!h)|q/g, 'k')
+    .replace(/ee|y/g, 'i')
+    .replace(/oo|ou/g, 'u')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 'j')
+    .replace(/(\p{L})\1+/gu, '$1');
+  return key.length >= 4 ? key.replace(/s$/, '') : key;
+}
+
+/** How alike two sounds are, 0 when not alike. */
+export function similarity(a: string, b: string): number {
+  if (a === b) return 0.95;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (short.length >= 3 && long.startsWith(short)) return 0.7;
+  const allowed = short.length >= 8 ? 2 : short.length >= 4 ? 1 : 0;
+  return allowed && withinEdits(short, long, allowed) ? 0.75 : 0;
+}
+
+/** Levenshtein, also counting two swapped neighbours as one mistake. */
+function withinEdits(a: string, b: string, max: number): boolean {
+  if (b.length - a.length > max) return false;
+  let before: number[] = [];
+  let last = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) {
+      let cost = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cost = Math.min(cost, before[j - 2] + 1);
+      row.push(cost);
+      if (cost < least) least = cost;
+    }
+    if (least > max) return false;
+    before = last;
+    last = row;
+  }
+  return last[b.length] <= max;
+}
