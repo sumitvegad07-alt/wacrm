@@ -21,11 +21,19 @@ Multiple Shifts, on the founder's yes. Every company starts with the AI Bundle s
    new words in the privacy policy and the new store answers (Apple: Audio Data. Google: Voice
    recordings).
 
+**Testing without paying (checked 27 December 2026)**
+
+- Sarvam gives a new verified account Rs 100 of free credit that does not expire: about 200 minutes of voice.
+- Claude Max, Ultra and Team plans include monthly API credit (Max: 100 dollars). Claim it on
+  claude.ai > Settings > Billing > API credits. No card is needed. Free and Pro plans do not have it.
+- In Sarvam, switch off the use of our data for training before real customer voice is sent. It is on by default.
+
 **On the day**
 
 8. Open Supabase > SQL Editor. Paste the whole file `docs/RUN-THIS-SQL-ai-bundle.sql`. Press **Run**.
-   - Right answer: `1 | 3 | 4 | 0`. The last 0 means no company is switched on yet.
-   - "STOP: the Smart Selling database file has not been run yet": run that file first, then this one again.
+   - It holds everything for Smart Selling and the AI Bundle. It is safe if a part was already run.
+   - Supabase may warn about "destructive operations". That is expected here. Confirm.
+   - Right answer: `3 | 3 | 4 | 0`. The last 0 means no company is switched on yet.
    - "lock timeout": somebody was saving at that moment. Nothing was changed. Press Run again.
 9. Say "SQL done" to Claude.
 10. After the web is live: Super Admin > **AI Bundle** > choose your own test company > switch on.
@@ -34,7 +42,7 @@ Multiple Shifts, on the founder's yes. Every company starts with the AI Bundle s
 
 ## Part 2. What Claude does, only after the founder's yes
 
-1. Check that Smart Selling's own SQL has been run.
+1. Check on the live database that the SQL has been run.
 2. Merge `claude/ai-bundle-63d7d4` into `main` (web) and `ai-bundle` into `master` (phone).
 3. After "SQL done", push `main`. Vercel deploys it. Without the SQL or the keys nothing breaks:
    the bundle just looks switched off or answers "not working now".
