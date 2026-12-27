@@ -1,0 +1,221 @@
+// Turns the model's text into safe values: right shape, right range, or null.
+// Whatever does not hold up is null or "please check", never a confident wrong value.
+
+import type { AiExtra, AiField, AiRecordType } from './contract';
+import type { RawField, RawResults } from './schemas';
+
+export const MAX_LINES = 100;
+const MAX_EXTRAS = 10;
+const OLD_EXPENSE_DAYS = 60;
+const FAR_PAYMENT_DAYS = 366;
+const MAX_AMOUNT = 9_999_999_999.99;
+const MAX_QUANTITY = 1_000_000;
+
+const nothing = { value: null, sure: false } as const;
+
+/** Gujarati and Hindi digits become 0 to 9. */
+export function asciiDigits(text: string): string {
+  return text.replace(/[०-९૦-૯]/g, (d) => String((d.charCodeAt(0) - 0x0966) % 0x80));
+}
+
+export function cleanText(raw: RawField, max: number): AiField<string> {
+  const text = (raw.value ?? '')
+    .normalize('NFC')
+    // Control and invisible direction characters.
+    .replace(/[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return nothing;
+  const letters = [...text];
+  // A cut value is not what was read, so the person must look at it.
+  if (letters.length > max) return { value: letters.slice(0, max).join('').trim(), sure: false };
+  return { value: text, sure: raw.sure };
+}
+
+/** Ten digits, or null when it is not an Indian mobile or landline number. */
+export function tenDigits(text: string): string | null {
+  let digits = asciiDigits(text).replace(/\D/g, '');
+  if (digits.length === 14 && digits.startsWith('0091')) digits = digits.slice(4);
+  else if (digits.length === 13 && digits.startsWith('091')) digits = digits.slice(3);
+  else if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[1-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+export function cleanPhone(raw: RawField): AiField<string> {
+  const { value, sure } = cleanText(raw, 60);
+  if (!value) return nothing;
+  const whole = tenDigits(value);
+  // A foreign number that starts with + is not an Indian one, whatever its length.
+  const foreign = /^\+(?!\s*91)/.test(value);
+  if (whole && !foreign) return { value: whole, sure };
+  // Two numbers in one field: the first good one, but the person looks.
+  for (const piece of value.split(/[/,;|&]|\bor\b/i)) {
+    const one = tenDigits(piece);
+    if (one && !foreign) return { value: one, sure: false };
+  }
+  const digits = asciiDigits(value).replace(/\D/g, '');
+  if (digits.length < 5 || digits.length > 15) return nothing;
+  return { value: (foreign ? '+' : '') + digits, sure: false };
+}
+
+export function cleanEmail(raw: RawField): AiField<string> {
+  const { value, sure } = cleanText(raw, 254);
+  const email = value?.toLowerCase().replace(/^mailto:/, '') ?? '';
+  return /^[^\s@,;<>()]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(email) ? { value: email, sure } : nothing;
+}
+
+export function cleanPincode(raw: RawField): AiField<string> {
+  const { value, sure } = cleanText(raw, 40);
+  const digits = asciiDigits(value ?? '').replace(/[\s-]/g, '');
+  return /^[1-9]\d{5}$/.test(digits) ? { value: digits, sure } : nothing;
+}
+
+/** A plain or Indian or western grouped number. Anything else is null: "1,5" could
+ *  be 1.5 or 15, and guessing between the two is how a wrong amount gets in. */
+export function parseNumber(text: string): number | null {
+  const bare = asciiDigits(text)
+    .replace(/(₹|\brs\b\.?|\binr\b|\brupees?\b)/gi, ' ')
+    .replace(/(\/-|\/=)\s*$/, '')
+    .replace(/\bonly\b/i, '')
+    .trim();
+  if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3})(\.\d+)?$/.test(bare)) return null;
+  const n = Number(bare.replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+export function cleanAmount(raw: RawField): AiField<number> {
+  const { value, sure } = cleanText(raw, 40);
+  const n = value === null ? null : parseNumber(value);
+  if (n === null) return nothing;
+  const amount = Math.round(n * 100) / 100;
+  if (amount <= 0 || amount > MAX_AMOUNT) return nothing;
+  return { value: amount, sure: sure && Math.abs(amount - n) < 1e-6 };
+}
+
+export function cleanQuantity(raw: RawField): AiField<number> {
+  const { value, sure } = cleanText(raw, 40);
+  const n = value === null ? null : parseNumber(value);
+  if (n === null) return nothing;
+  const quantity = Math.round(n * 1000) / 1000;
+  if (quantity <= 0 || quantity > MAX_QUANTITY) return nothing;
+  return { value: quantity, sure: sure && Math.abs(quantity - n) < 1e-6 };
+}
+
+function calendarDate(text: string): string | null {
+  const t = asciiDigits(text);
+  let year: number, month: number, day: number;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  const indian = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/.exec(t);
+  if (iso) [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (indian) [day, month, year] = [Number(indian[1]), Number(indian[2]), Number(indian[3])];
+  else return null;
+  if (year < 100) year += 2000;
+  if (year < 2000 || year > 2100) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+export function cleanDate(raw: RawField, rule: 'expense' | 'payment', today: string): AiField<string> {
+  const { value, sure } = cleanText(raw, 40);
+  const date = value === null ? null : calendarDate(value);
+  if (!date) return nothing;
+  const age = (Date.parse(today) - Date.parse(date)) / 86_400_000;
+  if (rule === 'expense') {
+    if (age < 0) return nothing;
+    return { value: date, sure: sure && age <= OLD_EXPENSE_DAYS };
+  }
+  return { value: date, sure: sure && Math.abs(age) <= FAR_PAYMENT_DAYS };
+}
+
+function cleanExtras(raw: { label: string; value: string }[]): AiExtra[] {
+  const extras: AiExtra[] = [];
+  for (const one of raw) {
+    if (extras.length === MAX_EXTRAS) break;
+    const label = cleanText({ value: one.label, sure: true }, 40).value;
+    const value = cleanText({ value: one.value, sure: true }, 200).value;
+    if (label && value) extras.push({ label, value });
+  }
+  return extras;
+}
+
+export interface CleanLine {
+  product: AiField<string>;
+  quantity: AiField<number>;
+  unit: AiField<string>;
+}
+
+function cleanLines(raw: RawResults['order']['lines']): CleanLine[] {
+  const lines: CleanLine[] = [];
+  for (const one of raw) {
+    if (lines.length === MAX_LINES) break;
+    const line = { product: cleanText(one.product, 150), quantity: cleanQuantity(one.quantity), unit: cleanText(one.unit, 30) };
+    // A quantity without a product is kept: the person sees that a line was not read.
+    if (line.product.value !== null || line.quantity.value !== null) lines.push(line);
+  }
+  return lines;
+}
+
+const order = (r: RawResults['order']) => ({
+  party: cleanText(r.party, 150),
+  partyPhone: cleanPhone(r.partyPhone),
+  lines: cleanLines(r.lines),
+  notes: cleanText(r.notes, 500),
+  extras: cleanExtras(r.extras),
+});
+
+const CLEANERS = {
+  customer: (r: RawResults['customer']) => ({
+    shopName: cleanText(r.shopName, 150),
+    contactPerson: cleanText(r.contactPerson, 100),
+    phone: cleanPhone(r.phone),
+    email: cleanEmail(r.email),
+    address: cleanText(r.address, 300),
+    area: cleanText(r.area, 100),
+    city: cleanText(r.city, 80),
+    state: cleanText(r.state, 80),
+    pincode: cleanPincode(r.pincode),
+    extras: cleanExtras(r.extras),
+  }),
+  lead: (r: RawResults['lead']) => ({
+    companyName: cleanText(r.companyName, 150),
+    contactPerson: cleanText(r.contactPerson, 100),
+    phone: cleanPhone(r.phone),
+    email: cleanEmail(r.email),
+    address: cleanText(r.address, 300),
+    city: cleanText(r.city, 80),
+    state: cleanText(r.state, 80),
+    pincode: cleanPincode(r.pincode),
+    extras: cleanExtras(r.extras),
+  }),
+  order,
+  quotation: order,
+  expense: (r: RawResults['expense'], today: string) => ({
+    expenseType: cleanText(r.expenseType, 80),
+    amount: cleanAmount(r.amount),
+    date: cleanDate(r.date, 'expense', today),
+    remarks: cleanText(r.remarks, 300),
+    extras: cleanExtras(r.extras),
+  }),
+  payment: (r: RawResults['payment'], today: string) => ({
+    party: cleanText(r.party, 150),
+    partyPhone: cleanPhone(r.partyPhone),
+    paymentType: cleanText(r.paymentType, 80),
+    amount: cleanAmount(r.amount),
+    date: cleanDate(r.date, 'payment', today),
+    reference: cleanText(r.reference, 60),
+    notes: cleanText(r.notes, 300),
+    extras: cleanExtras(r.extras),
+  }),
+};
+
+export type CleanResults = { [T in AiRecordType]: ReturnType<(typeof CLEANERS)[T]> };
+/** The cleaned values with their record type, so the type can be told apart later. */
+export type CleanRecord = { [T in AiRecordType]: { recordType: T; values: CleanResults[T] } }[AiRecordType];
+
+export function cleanRecord<T extends AiRecordType>(recordType: T, raw: RawResults[T], today: string): CleanRecord {
+  // One table lookup per type; TypeScript cannot follow that T picks a matching pair.
+  const clean = CLEANERS[recordType] as unknown as (r: RawResults[T], today: string) => CleanResults[T];
+  return { recordType, values: clean(raw, today) } as unknown as CleanRecord;
+}

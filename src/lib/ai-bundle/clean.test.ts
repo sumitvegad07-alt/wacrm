@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { cleanAmount, cleanDate, cleanEmail, cleanPhone, cleanPincode, cleanQuantity, cleanRecord, cleanText } from './clean';
+
+const f = (value: string | null, sure = true) => ({ value, sure });
+const none = { value: null, sure: false };
+const TODAY = '2026-12-27';
+
+describe('phone', () => {
+  it.each(['9825012345', '+91 98250 12345', '098250-12345', '91-9825012345', '0091 9825012345', '(+91) 98250 12345', '૯૮૨૫૦૧૨૩૪૫', '९८२५०१२३४५'])('%s', (t) => {
+    expect(cleanPhone(f(t))).toEqual({ value: '9825012345', sure: true });
+  });
+  it('keeps a landline with its area code', () => expect(cleanPhone(f('079-26401234'))).toEqual({ value: '7926401234', sure: true }));
+  it.each([['98250 1234', '982501234'], ['982501234567', '982501234567'], ['+971 50 123 4567', '+971501234567'], ['+1 415 555 0100', '+14155550100'], ['+65 9123 4567', '+6591234567']])('%s is kept but unsure', (t, value) => {
+    expect(cleanPhone(f(t))).toEqual({ value, sure: false });
+  });
+  it('takes the first of two numbers, unsure', () => expect(cleanPhone(f('98250 12345 / 98250 54321'))).toEqual({ value: '9825012345', sure: false }));
+  it.each([null, '', 'none', '123'])('%s is nothing', (t) => expect(cleanPhone(f(t))).toEqual(none));
+  it('stays unsure when the model was', () => expect(cleanPhone(f('9825012345', false)).sure).toBe(false));
+});
+
+it('email', () => {
+  expect(cleanEmail(f(' Ganesh@Gmail.COM '))).toEqual({ value: 'ganesh@gmail.com', sure: true });
+  for (const t of ['www.shop.com', 'a@b', 'a b@c.com', 'a@@c.com', 'a@c..com']) expect(cleanEmail(f(t))).toEqual(none);
+});
+it('pincode', () => {
+  expect(cleanPincode(f('380 008'))).toEqual({ value: '380008', sure: true });
+  for (const t of ['38008', '3800081', '012345', 'x']) expect(cleanPincode(f(t))).toEqual(none);
+});
+
+describe('amount', () => {
+  it.each([['350', 350], ['₹1,50,000.00', 150000], ['Rs. 5,000/-', 5000], ['1,234,567', 1234567], ['12.5', 12.5], ['૩૫૦', 350], ['INR 99.99', 99.99], ['5000 only', 5000]])('%s', (t, value) => {
+    expect(cleanAmount(f(t))).toEqual({ value, sure: true });
+  });
+  it.each(['0', '-5', '1,5', '1.2.3', '5k', 'NaN', 'Infinity', '1e5', '99999999999', '0.001', '5 000 000 x'])('%s is nothing', (t) => expect(cleanAmount(f(t))).toEqual(none));
+  it('rounds to paise and says please check', () => expect(cleanAmount(f('12.345'))).toEqual({ value: 12.35, sure: false }));
+});
+it('quantity', () => {
+  expect(cleanQuantity(f('2.5'))).toEqual({ value: 2.5, sure: true });
+  for (const t of ['0', '-1', 'five', '5 box']) expect(cleanQuantity(f(t))).toEqual(none);
+});
+
+describe('date', () => {
+  it('takes real days only', () => {
+    expect(cleanDate(f('2026-12-26'), 'expense', TODAY)).toEqual({ value: '2026-12-26', sure: true });
+    expect(cleanDate(f('05/12/2026'), 'expense', TODAY).value).toBe('2026-12-05');
+    expect(cleanDate(f('5-12-26'), 'expense', TODAY).value).toBe('2026-12-05');
+    for (const t of ['2026-02-30', '2026-13-01', 'yesterday', '2026-02-29', '1999-01-01', '0000-00-00']) expect(cleanDate(f(t), 'payment', TODAY)).toEqual(none);
+  });
+  it('an expense is never in the future, and an old one needs a look', () => {
+    expect(cleanDate(f('2026-12-28'), 'expense', TODAY)).toEqual(none);
+    expect(cleanDate(f(TODAY), 'expense', TODAY).sure).toBe(true);
+    expect(cleanDate(f('2026-10-28'), 'expense', TODAY).sure).toBe(true);
+    expect(cleanDate(f('2026-10-27'), 'expense', TODAY)).toEqual({ value: '2026-10-27', sure: false });
+  });
+  it('a payment may be post-dated', () => {
+    expect(cleanDate(f('2027-02-10'), 'payment', TODAY)).toEqual({ value: '2027-02-10', sure: true });
+    expect(cleanDate(f('2062-02-10'), 'payment', TODAY).sure).toBe(false);
+  });
+});
+
+it('text is trimmed, capped and never empty', () => {
+  expect(cleanText(f('  a \n\t b\u0000 '), 10)).toEqual({ value: 'a b', sure: true });
+  expect(cleanText(f(' \u200b '), 10)).toEqual(none);
+  expect(cleanText(f(null), 10)).toEqual(none);
+  expect(cleanText(f('abcdef'), 3)).toEqual({ value: 'abc', sure: false });
+  expect(cleanText(f('મણિનગર'), 20).value).toBe('મણિનગર');
+});
+
+it('an order keeps at most 100 lines and drops empty ones', () => {
+  const line = (p: string | null, q: string | null) => ({ product: f(p), quantity: f(q), unit: f('box') });
+  const raw = { party: f(' '), partyPhone: f(null), notes: f(null), extras: [{ label: 'GST', value: '24ABC' }, { label: '', value: 'x' }], lines: [line(null, null), line(null, '5'), ...Array.from({ length: 150 }, () => line('Soap', '1'))] };
+  const { values } = cleanRecord('order', raw, TODAY);
+  if (!('lines' in values)) throw new Error('not an order');
+  expect(values.lines).toHaveLength(100);
+  expect(values.lines[0]).toEqual({ product: none, quantity: { value: 5, sure: true }, unit: { value: 'box', sure: true } });
+  expect(values.party).toEqual(none);
+  expect(values.extras).toEqual([{ label: 'GST', value: '24ABC' }]);
+});

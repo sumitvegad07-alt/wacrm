@@ -1,0 +1,192 @@
+// One question to Claude, and a second one to the stronger model only when the first
+// answer is not good enough. Claude sits behind `AskClaude`, so tests never call it.
+
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import type { AiField, AiRecordType } from './contract';
+import { cleanRecord, type CleanRecord } from './clean';
+import { MIN_MODEL_MS, withDeadline } from './deadline';
+import type { Photo } from './media';
+import { modelCostPaise, modelIds } from './models';
+import { indiaDate, systemPrompt, userPrompt } from './prompts';
+import { RAW_SCHEMAS } from './schemas';
+
+const FIRST_TIMEOUT_MS = 25_000;
+const STRONG_TIMEOUT_MS = 30_000;
+const MAX_TOKENS = 8000;
+
+export interface Question {
+  model: string;
+  recordType: AiRecordType;
+  system: string;
+  text: string;
+  photo: Photo | null;
+  timeoutMs: number;
+}
+export interface Answer {
+  stopReason: string | null;
+  /** The last text block, or null when there is none. */
+  text: string | null;
+  inputTokens: number;
+  outputTokens: number;
+}
+export type AskClaude = (question: Question) => Promise<Answer>;
+
+/** The real one. `timeoutMs` covers its one retry too. */
+export function claudeFromEnv(env: Record<string, string | undefined> = process.env): AskClaude | null {
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) return null;
+  // logLevel off: at "debug" the SDK would print the photo and the answer.
+  return askWith(new Anthropic({ apiKey, maxRetries: 1, logLevel: 'off' }));
+}
+
+export function askWith(client: Pick<Anthropic, 'messages'>): AskClaude {
+  return async ({ model, recordType, system, text, photo, timeoutMs }) => {
+    const content: Anthropic.ContentBlockParam[] = [];
+    if (photo) content.push({ type: 'image', source: { type: 'base64', media_type: photo.mimeType, data: photo.base64 } });
+    content.push({ type: 'text', text });
+
+    // Thinking is left out: Haiku 5.5 and Sonnet 5.6 decide that themselves, guided by effort.
+    const message = await client.messages.create(
+      {
+        model,
+        max_tokens: MAX_TOKENS,
+        system,
+        messages: [{ role: 'user', content }],
+        output_config: { effort: 'medium', format: zodOutputFormat(RAW_SCHEMAS[recordType]) },
+      },
+      { timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) },
+    );
+    const last = message.content.findLast((b): b is Anthropic.TextBlock => b.type === 'text');
+    return {
+      stopReason: message.stop_reason,
+      text: last?.text ?? null,
+      inputTokens: message.usage.input_tokens,
+      outputTokens: message.usage.output_tokens,
+    };
+  };
+}
+
+export interface ReadSpend {
+  /** The model whose answer was used, otherwise the last one asked. */
+  model: string | null;
+  strong: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  costPaise: number;
+}
+export type ReadResult = ReadSpend &
+  ({ ok: true; record: CleanRecord } | { ok: false; code: 'unreadable' | 'ai_unavailable' });
+
+export interface ReadInput {
+  recordType: AiRecordType;
+  photo: Photo | null;
+  transcript: string | null;
+  allowStrong: boolean;
+  /** No model answer is waited for after this moment. */
+  deadline: number;
+}
+
+export async function readRecord(input: ReadInput, ask: AskClaude, now: () => number = Date.now, models = modelIds()): Promise<ReadResult> {
+  const { recordType, photo, transcript } = input;
+  const at = new Date(now());
+  const system = systemPrompt(recordType);
+  const text = userPrompt(photo ? 'photo' : 'voice', transcript, at);
+  const spend: ReadSpend = { model: null, strong: false, inputTokens: 0, outputTokens: 0, costPaise: 0 };
+  let answered = false;
+
+  const call = async (model: string, limitMs: number): Promise<CleanRecord | null> => {
+    const timeoutMs = Math.floor(Math.min(limitMs, input.deadline - now()));
+    if (timeoutMs < MIN_MODEL_MS) return null;
+    spend.model = model;
+    let answer: Answer;
+    try {
+      // The SDK sleeps between tries without looking at the signal, so the clock is ours.
+      answer = await withDeadline(ask({ model, recordType, system, text, photo, timeoutMs }), now() + timeoutMs, now);
+    } catch {
+      return null;
+    }
+    answered = true;
+    spend.inputTokens += answer.inputTokens;
+    spend.outputTokens += answer.outputTokens;
+    spend.costPaise += modelCostPaise(model, answer.inputTokens, answer.outputTokens);
+    // Refusal, cut off, schema not met, or a reason that does not exist yet: no answer.
+    if (answer.stopReason !== 'end_turn' || answer.text === null) return null;
+    return parse(recordType, answer.text, indiaDate(at));
+  };
+
+  const first = await call(models.first, FIRST_TIMEOUT_MS);
+  let best = first && hasAnything(first) ? first : null;
+
+  const strongFits = input.deadline - now() >= MIN_MODEL_MS;
+  if (input.allowStrong && strongFits && !(best && mainFieldsClear(best))) {
+    spend.strong = true;
+    const second = await call(models.strong, STRONG_TIMEOUT_MS);
+    if (second && hasAnything(second) && (!best || hasMain(second) || !hasMain(best))) best = second;
+    else if (best) spend.model = models.first;
+  }
+
+  if (best) return { ...spend, ok: true, record: best };
+  return { ...spend, ok: false, code: answered ? 'unreadable' : 'ai_unavailable' };
+}
+
+function parse(recordType: AiRecordType, text: string, today: string): CleanRecord | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const checked = RAW_SCHEMAS[recordType].safeParse(json);
+  // The schema was picked by the same recordType, which TypeScript cannot follow here.
+  return checked.success ? cleanRecord(recordType, checked.data as never, today) : null;
+}
+
+type AnyField = AiField<string | number>;
+
+/** The fields without which the form is not worth much. Orders are judged by line. */
+function mainFields(r: CleanRecord): AnyField[] {
+  switch (r.recordType) {
+    case 'customer':
+      return [r.values.shopName, r.values.phone];
+    case 'lead':
+      return [r.values.companyName, r.values.contactPerson, r.values.phone];
+    case 'expense':
+    case 'payment':
+      return [r.values.amount];
+    case 'order':
+    case 'quotation':
+      return r.values.lines.map((l) => l.product);
+  }
+}
+
+function hasMain(r: CleanRecord): boolean {
+  return mainFields(r).some((f) => f.value !== null);
+}
+
+/** At least one main field was read, and none of those read is in doubt. A field that
+ *  is simply not on the paper (no phone on a GST certificate) is no reason to pay for
+ *  a second look, but every order line needs its product and its quantity. */
+export function mainFieldsClear(r: CleanRecord): boolean {
+  if (r.recordType === 'order' || r.recordType === 'quotation') {
+    return r.values.lines.length > 0 && r.values.lines.every((l) => l.product.sure && l.quantity.sure);
+  }
+  const read = mainFields(r).filter((f) => f.value !== null);
+  return read.length > 0 && read.every((f) => f.sure);
+}
+
+/** Is there anything for the form? A remark alone ("photo of a street") is not. */
+export function hasAnything(r: CleanRecord): boolean {
+  switch (r.recordType) {
+    case 'order':
+    case 'quotation':
+      return hasMain(r) || r.values.party.value !== null || r.values.partyPhone.value !== null;
+    case 'expense':
+      return [r.values.amount, r.values.expenseType, r.values.date].some((f) => f.value !== null);
+    case 'payment':
+      return [r.values.amount, r.values.party, r.values.partyPhone, r.values.paymentType, r.values.reference, r.values.date].some((f) => f.value !== null);
+    case 'customer':
+    case 'lead':
+      return Object.values(r.values).some((v) => !Array.isArray(v) && v.value !== null);
+  }
+}
