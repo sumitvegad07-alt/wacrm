@@ -45,6 +45,7 @@ import {
   type CodeSettings,
 } from "@/lib/codes/auto-codes";
 import { errorMessage } from '@/lib/errors/message';
+import { isSmartSellingEnabled, showSmartSellingSetting } from '@/lib/selling/settings';
 import {
   readCustomerUniqueKeys,
   readLeadUniqueKeys,
@@ -204,6 +205,7 @@ export function ModuleSettingsPanel() {
   // Multi Unit: base + conversion units per product; pricing/stock in base units.
   const [multiUnitEnabled, setMultiUnitEnabled] = useState(false);
   const [buyingStatusEnabled, setBuyingStatusEnabled] = useState(false);
+  const [smartSellingEnabled, setSmartSellingEnabled] = useState(false);
   // DMS: may a distributor add their own shop from the portal? Off for
   // everybody until an admin says otherwise - a company that wants its own
   // team to own every customer record must not find this on underneath them.
@@ -283,6 +285,7 @@ export function ModuleSettingsPanel() {
         setHsnEnabled(!!s.hsn_enabled);
         setMultiUnitEnabled(!!s.extra_settings?.multi_unit_enabled);
         setBuyingStatusEnabled(s.extra_settings?.buying_status_enabled === true);
+        setSmartSellingEnabled(isSmartSellingEnabled(s));
         setDmsAllowCustomerCreate(s.dms_settings?.allow_customer_create === true);
         setProductUniqueKey(s.extra_settings?.product_unique_key === 'code' ? 'code' : 'name');
         setCustomerUniqueKeys(readCustomerUniqueKeys(s));
@@ -593,6 +596,7 @@ export function ModuleSettingsPanel() {
           ...(baseSettings?.extra_settings || {}),
           multi_unit_enabled: multiUnitEnabled,
           buying_status_enabled: buyingStatusEnabled,
+          smart_selling_enabled: smartSellingEnabled,
           customer_mapping_mode: mappingMode,
           product_unique_key: productUniqueKey,
           customer_unique_keys: customerUniqueKeys,
@@ -657,7 +661,7 @@ export function ModuleSettingsPanel() {
     // reporting success while the admin's choice is thrown away. Buying Status,
     // Customer mapping and Automatic codes all shipped broken this way on
     // 3 Nov 2026. module-settings.deps.test.ts now fails the build on it.
-  }, [accountId, draft, assignmentMode, hierarchyEnabled, gstEnabled, hsnEnabled, multiUnitEnabled, buyingStatusEnabled, dmsAllowCustomerCreate, mappingMode, codeSettings, productUniqueKey, customerUniqueKeys, leadUniqueKeys, amountDiscountBasis, geoFencingEnabled, geoVisitEnabled, geoAttendanceEnabled, geoEnforceCheckIn, geoEnforceCheckOut, geoRadius, levels, originalSettings, refreshModuleSettings, refreshProfile, supabase, trackingStart, trackingEnd, trackingInterval, trackingGrace, deviceApprovalRequired]);
+  }, [accountId, draft, assignmentMode, hierarchyEnabled, gstEnabled, hsnEnabled, multiUnitEnabled, buyingStatusEnabled, smartSellingEnabled, dmsAllowCustomerCreate, mappingMode, codeSettings, productUniqueKey, customerUniqueKeys, leadUniqueKeys, amountDiscountBasis, geoFencingEnabled, geoVisitEnabled, geoAttendanceEnabled, geoEnforceCheckIn, geoEnforceCheckOut, geoRadius, levels, originalSettings, refreshModuleSettings, refreshProfile, supabase, trackingStart, trackingEnd, trackingInterval, trackingGrace, deviceApprovalRequired]);
 
   const handleDiscard = () => {
     setDraft({ ...moduleSettings });
@@ -669,6 +673,7 @@ export function ModuleSettingsPanel() {
     // Discard has to put these back too, or the panel keeps showing a choice it
     // did not save and the admin has no way to tell.
     setBuyingStatusEnabled(originalSettings.extra_settings?.buying_status_enabled === true);
+    setSmartSellingEnabled(isSmartSellingEnabled(originalSettings));
     setDmsAllowCustomerCreate(originalSettings.dms_settings?.allow_customer_create === true);
     setMappingMode(readMappingMode(originalSettings));
     setCodeSettings(readCodeSettings(originalSettings));
@@ -862,6 +867,18 @@ export function ModuleSettingsPanel() {
                   description="Adds a second status — Buyer / Yet to Buy — alongside Active / Inactive. It answers “has this customer ever ordered?”, which Active / Inactive does not: a dealer who has never ordered is a current customer the rep is visiting BECAUSE he has not ordered yet. Worked out from order history; an order that was Cancelled or Rejected does not count."
                   enabled={buyingStatusEnabled}
                   onChange={setBuyingStatusEnabled}
+                  disabled={!canEditSettings}
+                />
+              )}
+
+              {/* Worked out from orders, so SFA only. Hidden until launch day
+                  except where it is already on: see lib/selling/settings.ts. */}
+              {hasSFA && showSmartSellingSetting(originalSettings) && (
+                <FeatureRow
+                  label="Smart Selling"
+                  description="Shows your team each customer's buying pattern in the mobile app: how often they order, when the next order is due, and what they usually buy. A salesman sees the customer's full pattern, including orders taken by colleagues, as totals and products only. No salesman names are shown. Figures appear within about 10 minutes of switching it on."
+                  enabled={smartSellingEnabled}
+                  onChange={setSmartSellingEnabled}
                   disabled={!canEditSettings}
                 />
               )}
