@@ -152,6 +152,9 @@ describe('what is used and counted', () => {
     const { ask, result } = run('order', [answer(order([])), answer(order([]))], { deadline: NOW + 27_000 });
     await result;
     expect(ask.mock.calls.map(([q]) => q.timeoutMs)).toEqual([25_000, 27_000]);
+    const long = run('order', [answer(order([])), answer(order([]))], { deadline: NOW + 200_000 });
+    await long.result;
+    expect(long.ask.mock.calls.map(([q]) => q.timeoutMs)).toEqual([25_000, 30_000]);
   });
   it('does not wait for a call that ignores its limit', async () => {
     vi.useFakeTimers({ now: NOW });

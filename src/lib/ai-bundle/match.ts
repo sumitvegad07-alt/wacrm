@@ -65,9 +65,15 @@ const skuKey = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P
  *  people say those when they mean something else. */
 function isTellingSku(sku: string): boolean {
   const key = skuKey(sku);
+  if (isBarcode(key)) return true;
   if (key.length < 3 || !/\d/.test(key) || /^\d*x*[sml]$/.test(key)) return false;
-  return /^\d{8,}$/.test(key) || readName(sku).some((t) => !t.number);
+  return readName(sku).some((t) => !t.number);
 }
+const isBarcode = (key: string) => /^\d{8,}$/.test(key);
+
+/** Written as the code is, inner spaces and hyphens too: "7 Up" is not the code 7UP. */
+const isWrittenAs = (text: string, sku: string) =>
+  text.trim().toLowerCase() === sku.trim().toLowerCase() || (isBarcode(skuKey(sku)) && skuKey(text) === skuKey(sku));
 
 export function productMatcher(list: Loaded<ProductRow>, clock: MatchClock = NO_LIMIT): (text: AiField<string>) => AiMatch {
   const index = new NameIndex(list.rows, (p) => p.name, 'product', clock);
@@ -86,12 +92,20 @@ export function productMatcher(list: Loaded<ProductRow>, clock: MatchClock = NO_
     const suggest = (row: ProductRow, score: number) => {
       if ((found.get(row.id)?.score ?? 0) < score) found.set(row.id, { row, score });
     };
-    for (const row of bySku.get(skuKey(value)) ?? []) suggest(row, isTellingSku(row.sku ?? '') ? EXACT : LIKELY);
+    // A code decides only when no other product is even similar to the text. When one
+    // is, the owner of the code comes first and the person picks.
+    let doubt = false;
+    for (const row of bySku.get(skuKey(value)) ?? []) {
+      const sku = row.sku ?? '';
+      const says = isWrittenAs(value, sku) && isTellingSku(sku);
+      if (says && found.get(row.id)?.score !== EXACT && hits.some((h) => h.row.id !== row.id)) doubt = true;
+      suggest(row, says ? EXACT : LIKELY);
+    }
     // A code inside a longer text supports a product, no more.
     for (const word of value.split(/[\s,;:()[\]]+/)) {
       if (/\d/.test(word) && word.length >= 4) for (const row of bySku.get(skuKey(word)) ?? []) suggest(row, LIKELY);
     }
-    return decide(value, ranked(found.values()), sure && !list.partial && !cut, (p, twin) => {
+    return decide(value, ranked(found.values()), sure && !doubt && !list.partial && !cut, (p, twin) => {
       const name = p.name?.trim() || p.sku || 'Unnamed';
       return twin && p.sku ? `${name} (${p.sku})` : name;
     });
@@ -110,9 +124,14 @@ function searchParties(list: Loaded<PartyRow>, name: string | null, clock: Match
   return new NameIndex(list.rows, (p) => p.label, 'party', clock).search(name);
 }
 
+function searchPeople(list: Loaded<PartyRow>, name: string, clock: MatchClock): Scored<PartyRow>[] {
+  return new NameIndex(list.rows.filter((p) => p.person !== null), (p) => p.person, 'party', clock).search(name).hits;
+}
+
 /** Leads are only handed in for a quotation. An answer holds one kind of id, and the
- *  customers come first: a lead is offered only when no customer is even similar, and
- *  confirmed only when the whole customer list was there to say so. */
+ *  customers come first: leads are offered when no customer is similar, or when a lead
+ *  has exactly the name and no customer has. A lead is confirmed only when the whole
+ *  customer list was there to say that nobody in it fits. */
 export function matchParty(contacts: Loaded<PartyRow>, leads: Loaded<PartyRow>, name: AiField<string>, phone: AiField<string>, clock: MatchClock = NO_LIMIT): AiPartyMatch {
   const text = name.value ?? phone.value;
   if (text === null) return { ...NONE(null), partyType: 'contact' };
@@ -124,40 +143,58 @@ export function matchParty(contacts: Loaded<PartyRow>, leads: Loaded<PartyRow>, 
   const contactNames = searchParties(contacts, name.value, clock);
   const leadNames = searchParties(leads, name.value, clock);
   const cut = contactNames.cut || leadNames.cut;
+  const isOwner = (id: string | null) => [...contactOwners, ...leadOwners].some((p) => p.id === id);
 
-  /** The phone decides, except when the name fits somebody else better than the owner
-   *  of the phone. Then one of the two was misread, and the person says which. */
+  /** The phone decides, except when the name is nothing like its owner, or fits somebody
+   *  else better. Then one of the two was misread, and the person says which. */
   const byPhone = (list: Loaded<PartyRow>, owners: PartyRow[], names: Found<PartyRow>): AiMatch => {
-    const ids = new Set(owners.map((p) => p.id));
-    const best = (hits: Scored<PartyRow>[], owner: boolean) => Math.max(0, ...hits.filter((h) => ids.has(h.row.id) === owner).map((h) => h.score));
-    const everyone = [...contactNames.hits, ...leadNames.hits];
-    // The person behind the owner is the owner too.
-    const asPerson = name.value === null ? [] : new NameIndex(owners, (p) => p.person, 'party', clock).search(name.value).hits;
-    const conflict = best(everyone, false) > Math.max(best(everyone, true), best(asPerson, true));
-    const others = conflict ? names.hits.filter((h) => !ids.has(h.row.id)).map((h) => ({ ...h, score: Math.min(h.score, LIKELY) })) : [];
-    return decide(text, [...owners.map((row) => ({ row, score: EXACT })), ...others], phone.sure && !list.partial && !conflict && !cut, partyLabel);
+    const others = names.hits.filter((h) => !owners.some((p) => p.id === h.row.id));
+    const best = (hits: Scored<PartyRow>[]) => Math.max(0, ...hits.map((h) => h.score));
+    let conflict = false;
+    if (name.value !== null) {
+      // Searched apart, so that a long list of similar names cannot hide the owner. The
+      // person behind the owner is the owner too.
+      const all = { rows: owners, partial: false };
+      const ofOwner = Math.max(best(searchParties(all, name.value, clock).hits), best(searchPeople(all, name.value, clock)));
+      const ofOthers = best([...contactNames.hits, ...leadNames.hits].filter((h) => !owners.some((p) => p.id === h.row.id)));
+      conflict = ofOwner === 0 || ofOthers > ofOwner;
+    }
+    return decide(text, [...owners.map((row) => ({ row, score: EXACT })), ...(conflict ? others : [])], phone.sure && !list.partial && !conflict && !cut, partyLabel);
   };
 
-  if (contactOwners.length > 0) return { ...byPhone(contacts, contactOwners, contactNames), partyType: 'contact' };
-
+  // The customers by name, and the people behind them: "5,000 from Ramesh". A person
+  // only suggests, but a name that is one customer's and another one's person is a doubt.
   const customers = new Map(contactNames.hits.map((h) => [h.row.id, h]));
+  let doubt = false;
   if (name.value !== null) {
-    // The person behind a company: "5,000 from Ramesh". A suggestion only.
-    const people = { rows: contacts.rows.filter((p) => p.person !== null), partial: contacts.partial };
-    for (const { row, score } of new NameIndex(people.rows, (p) => p.person, 'party', clock).search(name.value).hits) {
+    for (const { row, score } of searchPeople(contacts, name.value, clock)) {
+      const known = customers.get(row.id)?.score ?? 0;
+      if (score >= FULL && known < FULL) doubt = true;
       const capped = Math.min(score, LIKELY);
-      if ((customers.get(row.id)?.score ?? 0) < capped) customers.set(row.id, { row, score: capped });
+      if (known < capped) customers.set(row.id, { row, score: capped });
     }
   }
-  if (customers.size > 0) {
-    const certain = name.sure && !contacts.partial && !cut && leadOwners.length === 0;
-    return { ...decide(text, ranked(customers.values()), certain, partyLabel), partyType: 'contact' };
+  /** An unsure phone cannot overrule a sure name, but it must not belong to another. */
+  const byName = (found: Iterable<Scored<PartyRow>>, complete: boolean, owners: PartyRow[]): AiMatch => {
+    const m = decide(text, ranked(found), name.sure && complete && !cut, partyLabel);
+    return owners.length === 0 || (!phone.sure && isOwner(m.id)) ? m : { ...m, status: 'choose', id: null };
+  };
+  const customer = byName(customers.values(), !contacts.partial && !doubt, [...contactOwners, ...leadOwners]);
+  if (contactOwners.length > 0) {
+    return { ...(customer.status === 'matched' ? customer : byPhone(contacts, contactOwners, contactNames)), partyType: 'contact' };
   }
 
-  const noCustomer = !contacts.partial && !cut;
-  const lead = leadOwners.length > 0
-    ? byPhone({ rows: leads.rows, partial: leads.partial || !noCustomer }, leadOwners, leadNames)
-    : decide(text, leadNames.hits, name.sure && !leads.partial && noCustomer, partyLabel);
+  const isExact = (h: Scored<PartyRow>) => h.score === EXACT;
+  if (customers.size > 0) {
+    if (!leadNames.hits.some(isExact) || contactNames.hits.some(isExact)) return { ...customer, partyType: 'contact' };
+    const offered = new Map(leadNames.hits.map((h) => [h.row.id, h]));
+    for (const row of leadOwners) offered.set(row.id, { row, score: EXACT });
+    return { ...decide(text, ranked(offered.values()), false, partyLabel), partyType: 'lead' };
+  }
+
+  const complete = !contacts.partial && !leads.partial;
+  let lead = byName(leadNames.hits, complete, leadOwners);
+  if (leadOwners.length > 0 && lead.status !== 'matched') lead = byPhone({ rows: leads.rows, partial: !complete }, leadOwners, leadNames);
   return lead.status === 'none' ? { ...NONE(text), partyType: 'contact' } : { ...lead, partyType: 'lead' };
 }
 

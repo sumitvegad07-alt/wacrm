@@ -15,6 +15,8 @@ const REASONABLE = 0.42;
 const MAX_WORDS = 12;
 /** Of the names that are only similar, this many are compared in detail. */
 const MAX_LOOKED_AT = 200;
+/** Characters read between two looks at the clock, a few milliseconds of work. */
+const CLOCK_EVERY = 20_000;
 
 /** Says when the time for matching is over. */
 export interface MatchClock {
@@ -22,9 +24,10 @@ export interface MatchClock {
 }
 export const NO_LIMIT: MatchClock = { late: () => false };
 
-/** Words in front of or behind a business name that people leave out. Mr and Mrs are
- *  not here: they are two people. */
-const COURTESY = new Set(['pvt', 'private', 'ltd', 'limited', 'messrs', 'shree', 'shri', 'sri']);
+/** Words that people leave out, each at its own end of a business name. In the middle
+ *  they are part of it: Raj Shree is not Raj. Mr and Mrs are not here: two people. */
+const COURTESY_FRONT = new Set(['messrs', 'shree', 'shri', 'sri']);
+const COURTESY_END = new Set(['pvt', 'private', 'ltd', 'limited']);
 
 /** Weak words are in half of all names, so sharing one says little. */
 const WEAK = new Set(
@@ -81,12 +84,19 @@ export class NameIndex<T extends { id: string }> {
   private incomplete = false;
 
   constructor(rows: T[], nameOf: (row: T) => string | null, private readonly kind: 'product' | 'party', private readonly clock: MatchClock = NO_LIMIT) {
+    // The clock is looked at after so much text, because a name can be of any length.
+    let unchecked = CLOCK_EVERY;
     for (let i = 0; i < rows.length; i++) {
-      if (i % 200 === 0 && clock.late()) {
-        this.incomplete = true;
-        return;
+      const name = nameOf(rows[i]) ?? '';
+      unchecked += name.length + 50;
+      if (unchecked >= CLOCK_EVERY) {
+        unchecked = 0;
+        if (clock.late()) {
+          this.incomplete = true;
+          return;
+        }
       }
-      const tokens = this.read(nameOf(rows[i]) ?? '');
+      const tokens = this.read(name);
       if (tokens.length === 0) continue;
       const words = tokens.filter((t) => !t.number);
       const at = this.entries.push({ row: rows[i], words, numbers: sizesOf(tokens), weight: totalWeight(words) }) - 1;
@@ -116,7 +126,11 @@ export class NameIndex<T extends { id: string }> {
    *  is not every "Traders". */
   private core(tokens: Token[]): string | null {
     if (this.kind !== 'party') return null;
-    const rest = tokens.filter((t) => !COURTESY.has(t.text));
+    let from = 0;
+    let to = tokens.length;
+    while (from < to && COURTESY_FRONT.has(tokens[from].text)) from++;
+    while (to > from && COURTESY_END.has(tokens[to - 1].text)) to--;
+    const rest = tokens.slice(from, to);
     return rest.some((t) => !t.number && weight(t) === 1) ? spell(rest) : null;
   }
 
@@ -164,6 +178,7 @@ export class NameIndex<T extends { id: string }> {
     maybe.sort((a, b) => b.best - a.best);
     for (const { at } of maybe.slice(0, MAX_LOOKED_AT)) {
       if (found.has(at)) continue;
+      if (this.clock.late()) return false;
       const score = this.score(words, numbers, this.entries[at]);
       if (score >= REASONABLE) found.set(at, score);
     }

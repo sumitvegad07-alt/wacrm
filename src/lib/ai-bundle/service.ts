@@ -126,6 +126,8 @@ export async function extract(body: unknown, deps: ServiceDeps, startedAt: numbe
     const finish = () => withDeadline(deps.finish(requestId, spent), end, deps.now);
     // A second try only after a refusal. One that is merely slow may still arrive, and
     // finish() adds up the cost it is given.
+    // (If only the answer of the first try was lost, that cost is counted twice; the entry
+    // is not. A reservation whose answer was lost the same way runs out by itself.)
     usage = await finish().catch((e) => {
       if (e instanceof DeadlineError || end - deps.now() < MIN_FINISH_MS) throw e;
       return finish();

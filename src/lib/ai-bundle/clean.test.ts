@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanAmount, cleanDate, cleanEmail, cleanPhone, cleanPincode, cleanQuantity, cleanRecord, cleanText } from './clean';
+import { cleanAmount, cleanDate, cleanEmail, cleanPhone, cleanPincode, cleanQuantity, cleanRecord, cleanText, tenDigits } from './clean';
 
 const f = (value: string | null, sure = true) => ({ value, sure });
 const none = { value: null, sure: false };
@@ -20,6 +20,17 @@ describe('phone', () => {
   it.each(['98250 12345 98250 54321', '+91-9825012345, 9825054321', '919825012345 919825054321', '9825012345 079-26401234'])('two numbers: %s', (t) => {
     expect(cleanPhone(f(t))).toEqual({ value: '9825012345', sure: false });
   });
+  it('digits inside a code are not a phone, but a glued label is forgiven', () => {
+    expect(cleanPhone(f('GST 24ABCDE1234F1Z567'))).toEqual(none);
+    expect(cleanPhone(f('24ABCDE1234F1Z5, 98250 12345'))).toEqual({ value: '9825012345', sure: true });
+    expect(cleanPhone(f('Ph9825012345'))).toEqual({ value: '9825012345', sure: true });
+  });
+  it('another country is another number', () => {
+    expect(tenDigits('+65 9123 4567')).toBeNull();
+    expect(tenDigits('Ph: +65 9123 4567')).toBeNull();
+    expect(tenDigits('(+91) 98250 12345')).toBe('9825012345');
+    expect(cleanPhone(f('+65 9123 4567, 9825012345'))).toEqual({ value: '9825012345', sure: false });
+  });
   it('91 and eight digits may be a number with two missing', () => expect(cleanPhone(f('9198250123'))).toEqual({ value: '9198250123', sure: false }));
   it.each([null, '', 'none', '123'])('%s is nothing', (t) => expect(cleanPhone(f(t))).toEqual(none));
   it('stays unsure when the model was', () => expect(cleanPhone(f('9825012345', false)).sure).toBe(false));
@@ -27,6 +38,7 @@ describe('phone', () => {
 
 it('email', () => {
   expect(cleanEmail(f(' Ganesh@Gmail.COM '))).toEqual({ value: 'ganesh@gmail.com', sure: true });
+  expect(cleanEmail(f('a@b.com', false))).toEqual({ value: 'a@b.com', sure: false });
   for (const t of ['www.shop.com', 'a@b', 'a b@c.com', 'a@@c.com', 'a@c..com']) expect(cleanEmail(f(t))).toEqual(none);
 });
 it('pincode', () => {
@@ -42,12 +54,18 @@ describe('amount', () => {
   });
   it.each(['0', '-5', '1,5', '1.2.3', '5k', 'NaN', 'Infinity', '1e5', '99999999999', '0.001', '5 000 000 x'])('%s is nothing', (t) => expect(cleanAmount(f(t))).toEqual(none));
   it('stays unsure when the model was', () => expect(cleanAmount(f('350', false))).toEqual({ value: 350, sure: false }));
-  it('rounds to paise and says please check', () => expect(cleanAmount(f('12.345'))).toEqual({ value: 12.35, sure: false }));
+  it('rounds to paise and says please check', () => expect(cleanAmount(f('12.3456'))).toEqual({ value: 12.35, sure: false }));
+  it.each([['5.000', 5000], ['12.500', 12500], ['Rs 5.000/-', 5000], ['1.250.000', 1250000]])('%s was meant with a dot for the thousands', (t, value) => {
+    expect(cleanAmount(f(t))).toEqual({ value, sure: false });
+  });
+  it('0.500 is half', () => expect(cleanAmount(f('0.500'))).toEqual({ value: 0.5, sure: true }));
 });
 it('quantity', () => {
   expect(cleanQuantity(f('2.5'))).toEqual({ value: 2.5, sure: true });
   expect(cleanQuantity(f('2.5', false))).toEqual({ value: 2.5, sure: false });
   for (const [t, value] of [['1/2', 0.5], ['½', 0.5], ['.5', 0.5], ['1½', 1.5], ['1 1/2', 1.5], ['1\u20442', 0.5], ['3/4', 0.75]] as const) expect(cleanQuantity(f(t))).toEqual({ value, sure: true });
+  for (const t of ['10 rs', '₹10', '10 rupees', 'INR 10', '10/-']) expect(cleanQuantity(f(t))).toEqual({ value: 10, sure: false });
+  expect(cleanQuantity(f('1.500'))).toEqual({ value: 1.5, sure: true });
   for (const t of ['40/2', '6/2', '1/0', '0/2', '5/7'])  expect(cleanQuantity(f(t))).toEqual(none);
   for (const t of ['0', '-1', 'five', '5 box']) expect(cleanQuantity(f(t))).toEqual(none);
 });
@@ -64,6 +82,9 @@ describe('date', () => {
     expect(cleanDate(f(TODAY), 'expense', TODAY).sure).toBe(true);
     expect(cleanDate(f('2026-10-28'), 'expense', TODAY).sure).toBe(true);
     expect(cleanDate(f('2026-10-27'), 'expense', TODAY)).toEqual({ value: '2026-10-27', sure: false });
+  });
+  it('stays unsure when the model was', () => {
+    for (const rule of ['expense', 'payment'] as const) expect(cleanDate(f(TODAY, false), rule, TODAY)).toEqual({ value: TODAY, sure: false });
   });
   it('a payment may be post-dated', () => {
     expect(cleanDate(f('2027-02-10'), 'payment', TODAY)).toEqual({ value: '2027-02-10', sure: true });
@@ -87,5 +108,10 @@ it('an order keeps at most 100 lines and drops empty ones', () => {
   expect(values.lines).toHaveLength(100);
   expect(values.lines[0]).toEqual({ product: none, quantity: { value: 5, sure: true }, unit: { value: 'box', sure: true } });
   expect(values.party).toEqual(none);
-  expect(values.extras).toEqual([{ label: 'GST', value: '24ABC' }]);
+  expect(values.extras).toEqual([{ label: 'Not read', value: 'Only the first 100 lines were read' }, { label: 'GST', value: '24ABC' }]);
+  const full = cleanRecord('order', { ...raw, extras: [], lines: [...Array.from({ length: 100 }, () => line('Soap', '1')), line(null, null)] }, TODAY).values;
+  expect(full.extras).toEqual([]);
+  const many = cleanRecord('order', { ...raw, extras: Array.from({ length: 20 }, () => ({ label: 'a', value: 'b' })) }, TODAY).values;
+  expect(many.extras).toHaveLength(10);
+  expect(many.extras[0].label).toBe('Not read');
 });

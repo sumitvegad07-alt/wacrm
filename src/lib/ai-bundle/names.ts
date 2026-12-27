@@ -1,7 +1,7 @@
 // Reads a name into comparable words.
 //
 // Two names are THE SAME only when these words are equal one by one, in order. Only
-// this is forgiven: capital letters, punctuation, spaces, and an equal measure in
+// this is forgiven: capital letters, punctuation that says nothing, spaces, and an equal measure in
 // another unit (500 g, 0.5 kg, 500 gm). Whatever is looser than that lives in `key`,
 // which may suggest a candidate and must never confirm one.
 
@@ -45,23 +45,49 @@ const PLAIN_NUMBER = '\\d+(?:\\.\\d+)?';
 /** Not in the middle of a code, a decimal, a fraction or "1,5". */
 const STARTS = '(?<![\\p{L}\\p{M}\\d.,/])';
 const MEASURE = new RegExp(`${STARTS}((?:\\d+\\s+)?\\d+/\\d+|${PLAIN_NUMBER})\\s*(${UNIT})(?![\\p{L}\\p{M}\\d])`, 'gu');
-/** The x in "10x20" and "100g x 12". Any other x is a letter of the name. */
-const TIMES = new RegExp(`${STARTS}(${PLAIN_NUMBER}\\s*(?:${UNIT})?)\\s*[x×*]\\s*(?=\\d)`, 'gu');
+/** The x in "10x20", "100g x 12" and "M8x20". Any other x is a letter of the name. */
+const TIMES = new RegExp(`${STARTS}(m?${PLAIN_NUMBER}\\s*(?:${UNIT})?)\\s*[x×*]\\s*(?=\\d)`, 'gu');
 const MARK = '\u0001';
-/** A dot, comma or slash between two digits belongs to the word: 1.5, 1,5, 40/2. */
-const WORDS = /\u0001\S+|[&+]|(?:[\p{L}\p{M}\p{N}]|(?<=\d)[.,/](?=\d))+/gu;
+const FRACTIONS = '½⅓⅔¼¾⅛⅜⅝⅞';
+const FRACTION = new RegExp(`([${FRACTIONS}])`, 'g');
+/** Every quote and prime that can stand behind a number, one stroke or two. */
+const TWO_STROKES = '"”“„‟″';
+const ONE_STROKE = "'’‘´`′";
+const STROKES = new RegExp(`([\\d${FRACTIONS}])(\\s?)([${TWO_STROKES}${ONE_STROKE}]+)(?=(\\s?[x×*]\\s?\\.?\\d)?(\\p{L})?)`, 'giu');
+/** Inch, foot, or a stroke that stays in the name because its meaning is not clear. */
+function strokes(whole: string, digit: string, gap: string, marks: string, times?: string, letter?: string): string {
+  const beforeLetter = !times && letter !== undefined;
+  if (gap && beforeLetter) return whole; // the start of a quotation: Size 6 "Gold"
+  const single = [...marks].filter((m) => ONE_STROKE.includes(m)).length;
+  if (marks.length === 1 ? single === 0 : marks.length === 2 && single === 2) return `${digit} inch `;
+  return marks.length === 1 && !beforeLetter ? `${digit} ft ` : `${digit} ′ `;
+}
+
+/** A dot, comma or slash between two digits belongs to the word: 1.5, 1,5, 40/2. A sign
+ *  is a word of its own, so <5 is not >5 and 5* is not 5. Only | separates. */
+const WORDS = /\u0001\S+|[&#*′]|(?!\|)\p{S}|(?:[\p{L}\p{M}\p{N}]|(?<=\d)[.,/](?=\d))+/gu;
 
 export function readName(text: string): Token[] {
   const written: string[] = [];
   const line = asciiDigits(text)
     .replace(/[\p{Cc}™®©]/gu, ' ')
-    .replace(/([½⅓⅔¼¾⅛⅜⅝⅞])/g, ' $1 ')
+    .replace(/[\p{Cf}\ufe0e\ufe0f]/gu, '')
+    .replace(/\s+/g, ' ')
+    // What NFKC would change into something else: dots, small digits, double primes.
+    .replace(/\.{2,}|…/g, ' ')
+    .replace(/(\d ?)mm ?²/gi, '$1sqmm ')
+    .replace(/²/g, ' ^2 ')
+    .replace(/³/g, ' ^3 ')
+    // A minus is a dash right before a number, or after a single letter: -2.5, A-.
+    .replace(/(^|[\s(])[-−–](?=\.?\d)/g, '$1 − ')
+    .replace(/(?<![\p{L}\p{M}\d])(\p{L})[-−–](?=$|[\s),])/gu, '$1 − ')
+    .replace(/(?<=\S)−/g, '-')
+    .replace(STROKES, strokes)
+    .replace(FRACTION, ' $1 ')
     .normalize('NFKC')
     .replace(/\u2044/g, '/')
     .toLowerCase()
-    .replace(/(\d)\s*(?:''|["”″])/g, '$1 inch ')
-    .replace(/(\d)\s*['’′](?!\p{L})/gu, '$1 ft ')
-    .replace(/['’`]/g, '')
+    .replace(/['’‘´`]/g, '')
     .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
     // ".5 kg" is half a kilo. In "No.5" the dot ends a word.
     .replace(/(?<![\p{L}\p{M}\d])\.(?=\d)/gu, '0.')

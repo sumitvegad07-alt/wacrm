@@ -274,6 +274,19 @@ describe('extract: time', () => {
     expect(answer.result.lines[0].quantity.value).toBe(5);
     expect(deps.finish).toHaveBeenCalledTimes(1);
   });
+  it('matching gets four seconds of its own, also when the request has time left', async () => {
+    let now = 0;
+    let step = 0;
+    const { deps } = setup({ now: () => (now += step) });
+    vi.mocked(deps.ask!).mockImplementation(async () => {
+      step = 1500;
+      return reply(ORDER);
+    });
+    const answer = await extract(photo(), deps, 0);
+    if (!answer.ok || answer.result.recordType !== 'order') throw new Error('no order');
+    expect(now).toBeLessThan(40_000);
+    expect(answer.result.lines[0].product.status).not.toBe('matched');
+  });
 });
 
 it('answers within 57 seconds when every service hangs', async () => {

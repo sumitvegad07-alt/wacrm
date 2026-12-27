@@ -30,11 +30,13 @@ describe('products: matched, only when the spelling is the same', () => {
     ['Oil 1,000 ml', 'Oil 1 L'],
     ['Nut Bolt 10 x 50 mm', 'Nut Bolt 10x50mm'],
     ['Thread 40/2', 'thread 40/2'],
+    ['Bolt M8 x 20', 'Bolt M8x20'], ['Pipe 6″', 'Pipe 6 inch'], ['Pipe 6’’', 'Pipe 6"'], ["Ply 8'x4'", 'Ply 8 ft x 4 ft'], ['Wire 1.5 mm²', 'Wire 1.5 sqmm'], ['Lens −2.5', 'Lens -2.5'],
+    ['Wire 90 m', 'Wire 90 metre'], ['Motor 2 HP', 'Motor 2hp'],
   ])('%s is %s', (text, name) => {
     expect(find(text, name, 'Some Other Thing 100g')).toBe(name);
   });
-  it('a code wins over everything', () => {
-    expect(find('pg-100', ['Parle G 100g', 'PG100'], ['Parle G 250g', 'PG250'])).toBe('Parle G 100g');
+  it('a code wins when it is written as it is', () => {
+    expect(find(' pg-100 ', ['Parle G 100g', 'PG-100'], ['Parle G 250g', 'PG250'])).toBe('Parle G 100g');
   });
   it('an exact name wins over longer ones', () => {
     expect(find('Parle G', 'Parle G Gold', 'Parle G', 'Parle G 250g')).toBe('Parle G');
@@ -58,7 +60,12 @@ describe('products: never confidently wrong', () => {
     ['Lux 12x100g', 'Lux 10x120g'], ['Lux 12 x 100g', 'Lux 100g'], ['Bulb 9W', 'Bulb 9V'], ['Bolt 10mm x 50mm', 'Bolt 50mm x 10mm'],
     ['Cello Pen Blue Black', 'Cello Pen Black Blue'], ["Pipe 6'", 'Pipe 6 inch'], ["Pipe 6'", 'Pipe 6'], ['Fevicol SH', 'Fevicol S H'], ['Super B', 'Superb'],
     ['Milk 6%', 'Milk 6'], ['Tape 007', 'Tape 7'], ['Engine oil 20W40 1L', 'Engine oil 20W50 1L'], ['5G Router', '5 gram Router'], ['Sensor +5', 'Sensor 5'],
-    ['Wire 1.5 sqmm Red', 'Wire 15 sqmm Red'], ['Sugar 1,5 kg', 'Sugar 5 kg 1'],
+    ['Wire 1.5 sqmm Red', 'Wire 15 sqmm Red'],
+    ['Pipe 6″', 'Pipe 6 ft'], ['Pipe 6’’', 'Pipe 6 ft'], ['Pipe 6′′', 'Pipe 6 ft'], ['Pipe 6“', 'Pipe 6'], ['Pipe 6‘‘', 'Pipe 6'], ["Mat 6'x4", 'Mat 6x4'], ["Tube 6'A", 'Tube 6A'], ["Pipe 6'''", 'Pipe 6'],
+    ["Pipe 6'''", 'Pipe 6 inch'], ['Size 6 "Gold"', 'Size 6 inch Gold'], ['Wire 90 m', 'Wire 90 mm'], ['Wire 1 m', 'Wire 1 cm'], ['Motor 2 hp', 'Motor 2 pcs'],
+    ['Diaper <5 kg', 'Diaper >5 kg'], ['Diaper <5 kg', 'Diaper 5 kg'], ['Lens -2.5', 'Lens 2.5'], ['Lens −2.5', 'Lens 2.5'], ['Vim ₹10', 'Vim 10'], ['Vim $10', 'Vim 10'], ['Tile #5', 'Tile 5'], ['Tile =5', 'Tile 5'],
+    ['Pen...7', 'Pen 0.7'], ['Pen…7', 'Pen 0.7'], ['Grade A-', 'Grade A'], ['Grade A-', 'Grade A+'], ['Size 10²', 'Size 102'], ['Size 10²', 'Size 10³'], ['Wire 1.5 mm²', 'Wire 1.5 mm'], ['Chocolate 5*', 'Chocolate 5'],
+    ['Pen 🔴', 'Pen 🟢'], ['Bolt M8x20', 'Bolt M8x200'], ['Rope Ltd', 'Rope'], ['Shree Agarbatti', 'Agarbatti'], ['Sugar 1,5 kg', 'Sugar 5 kg 1'],
   ])('%s is not %s', (text, name) => {
     expect(find(text, name)).not.toBe(name);
     expect(find(name, text)).not.toBe(text);
@@ -99,9 +106,18 @@ describe('products: never confidently wrong', () => {
     ['only a size', '2XL', [['Red Shirt', '2XL']]],
     ['only a short number', '1500', [['Red Shirt', '1500']]],
     ['a dot counts', 'Pipe 1.5', [['Pipe 15 mm', 'PIPE15']]],
+    ['not written like the code', 'B12', [['Red Shirt', 'B-12']]],
+    ['spaces count', '7 Up', [['7UP 250ml', '7UP'], ['7UP 500ml', '7UP500']]],
+    ['hyphens count', 'A1-12', [['Red Pump', 'A11-2']]],
+    ['the words of a product', 'Rice 5 kg', [['India Gate Basmati Rice 5 kg', 'RICE5KG'], ['Kolam Rice 5 kg', 'KR5']]],
+    ['another product is like it', '7UP', [['7UP 250ml', '7UP'], ['7UP 500ml', '7UP500']]],
+    ['another product is like it, the owner is not', 'Soap 100 g', [['Lifebuoy 100g', 'Soap 100 g'], ['Lux Soap 100g', 'LX1']]],
   ] as [string, string, [string, string][]][])('code: %s', (_why, text, rows) => {
     expect(find(text, ...rows)).toContain(rows[0][0]);
     expect(find(text, ...rows)).toBeInstanceOf(Array);
+  });
+  it('a barcode confirms, with spaces too', () => {
+    expect(find('8901234 567890', ['Lux', '8901234567890'], ['Rin', '8901234567891'])).toBe('Lux');
   });
   it('a code inside other words only suggests', () => {
     expect(find('PG100 Monaco', ['Parle G 100g', 'PG100'])).toEqual(['Parle G 100g']);
@@ -172,6 +188,18 @@ describe('products: time', () => {
     expect(match(f('Lux'))).toMatchObject({ status: 'choose', id: null, candidates: [{ id: 'Lux' }] });
     expect(match(f('Lax')).status).toBe('none');
   });
+  it('building the list watches the clock', () => {
+    const looks = { n: 0, late: () => ++looks.n > 3 };
+    productMatcher(many, looks);
+    expect(looks.n).toBe(4); // stopped at the first look that said late
+  });
+  it('very long names do not get past the limit', () => {
+    const long = products(...Array.from({ length: 300 }, (_, i) => Array.from({ length: 3000 }, (_, k) => word(k < 12 ? k : 1000 + k + i)).join(' ')));
+    const start = Date.now();
+    const match = productMatcher(long, { late: () => Date.now() - start > 500 });
+    for (let i = 0; i < 100; i++) match(f(Array.from({ length: 12 }, (_, k) => word(k)).join(' ')));
+    expect(Date.now() - start).toBeLessThan(1200);
+  }, 20_000);
   it('a list that was only read in part confirms nothing', () => {
     let looks = 0;
     const match = productMatcher(many, { late: () => ++looks === 2 });
@@ -219,13 +247,69 @@ describe('parties', () => {
     expect(matchParty(half, leads, f(null), f('9111111111'))).toMatchObject({ status: 'choose', id: null, partyType: 'lead' });
     expect(matchParty(noLeads, leads, f(null), f('9111111111'))).toMatchObject({ status: 'matched', id: 'l1', partyType: 'lead' });
     const similar = all([party('c1', 'Balaji Kirana Store')]);
-    expect(matchParty(similar, leads, f('Balaji Store'), f(null))).toMatchObject({ status: 'choose', id: null, partyType: 'contact', candidates: [{ id: 'c1' }] });
+    expect(matchParty(similar, leads, f('Balaji Store'), f(null))).toMatchObject({ status: 'choose', id: null, partyType: 'lead', candidates: [{ id: 'l1' }] });
+    expect(matchParty(similar, leads, f('Balaji Stores'), f(null))).toMatchObject({ status: 'choose', id: null, partyType: 'contact', candidates: [{ id: 'c1' }] });
   });
   it('past the time limit nobody is confirmed', () => {
     expect(matchParty(contacts, noLeads, f('Mahesh Traders'), f(null), { late: () => true }).status).not.toBe('matched');
   });
-  it('phone wins, whatever the name', () => {
-    expect(who('G Store', '9825012345')).toMatchObject({ status: 'matched', id: 'ganesh' });
+  it.each([
+    ['Raj Shree Traders', 'Raj Traders'], ['Jay Shree Store', 'Jay Store'], ['Bhagya Shri Saree Centre', 'Bhagya Saree Centre'], ['Limited Edition Fashion', 'Edition Fashion'],
+    ['Ganesh Shree', 'Ganesh'], ['Pvt Ganesh', 'Ganesh'], ['Ganesh M/s', 'Ganesh'],
+  ])('courtesy words count in the wrong place: %s is not %s', (text, name) => {
+    expect(matchParty(all([party('c', name)]), noLeads, f(text), f(null)).status).not.toBe('matched');
+    expect(matchParty(all([party('c', text)]), noLeads, f(name), f(null)).status).not.toBe('matched');
+  });
+  it('a phone does not overrule a name that is nothing like its owner', () => {
+    for (const name of ['Balaji Kirana', 'Balaji Store', 'G Store']) {
+      const m = who(name, '9825012345');
+      expect(m).toMatchObject({ status: 'choose', id: null, partyType: 'contact' });
+      expect(m.candidates[0].id).toBe('ganesh');
+    }
+    const leads = all([party('l1', 'Balaji Store', '9111111111')]);
+    expect(matchParty(noLeads, leads, f('Mahesh Kirana'), f('9111111111'))).toMatchObject({ status: 'choose', partyType: 'lead', candidates: [{ id: 'l1' }] });
+  });
+  it('an unsure phone does not stand in the way of a sure name', () => {
+    const go = (name: string, phone: string, sure = true) => matchParty(contacts, noLeads, f(name, sure), f(phone, false));
+    expect(go('Mahesh Traders', '9825054321')).toMatchObject({ status: 'matched', id: 'mahesh' });
+    expect(go('Mahesh Traders', '9898989898')).toMatchObject({ status: 'matched', id: 'mahesh' });
+    expect(go('Mahesh Traders', '9825054321', false).status).toBe('choose');
+    expect(go('Mahesh Traders', '9825012345').status).toBe('choose');
+    expect(go('Mahesh', '9825054321').status).toBe('choose');
+    const leads = all([party('l1', 'Balaji Store', '9111111111')]);
+    expect(matchParty(noLeads, leads, f('Balaji Store'), f('9111111111', false))).toMatchObject({ status: 'matched', id: 'l1' });
+  });
+  it('a lead with exactly the name is offered before a customer who only comes close', () => {
+    const leads = all([party('l1', 'Shree Ganesh Store Pvt Ltd')]);
+    const m = matchParty(all([party('c1', 'Ganesh Store')]), leads, f('Shree Ganesh Store Pvt Ltd'), f(null));
+    expect(m).toMatchObject({ status: 'choose', id: null, partyType: 'lead', candidates: [{ id: 'l1' }] });
+    const both = matchParty(all([party('c1', 'Shree Ganesh Store Pvt Ltd')]), leads, f('Shree Ganesh Store Pvt Ltd'), f(null));
+    expect(both).toMatchObject({ status: 'matched', id: 'c1', partyType: 'contact' });
+  });
+  it('one customer\'s name and another one\'s contact person is a choice', () => {
+    const list = all([party('p', 'Ramesh Patel'), party('q', 'Patel Traders', null, 'Ramesh Patel')]);
+    const m = matchParty(list, noLeads, f('Ramesh Patel'), f(null));
+    expect(m.status).toBe('choose');
+    expect(m.candidates.map((c) => c.id)).toEqual(['p', 'q']);
+  });
+  it('a customer is not confirmed when a lead owns the phone', () => {
+    const leads = all([party('l1', 'Balaji Store', '9111111111')]);
+    expect(who('Mahesh Traders', '9111111111', true, leads)).toMatchObject({ status: 'choose', id: null, partyType: 'contact', candidates: [{ id: 'mahesh' }] });
+  });
+  it('a list that was cut confirms nobody', () => {
+    const half = { ...contacts, partial: true };
+    expect(matchParty(half, noLeads, f('Mahesh Traders'), f(null))).toMatchObject({ status: 'choose', candidates: [{ id: 'mahesh' }] });
+    expect(matchParty(half, noLeads, f(null), f('9825054321'))).toMatchObject({ status: 'choose', candidates: [{ id: 'mahesh' }] });
+    const leads = all([party('l1', 'Balaji Store', '9111111111')], true);
+    expect(matchParty(noLeads, leads, f('Balaji Store'), f(null)).status).toBe('choose');
+    expect(matchParty(noLeads, leads, f(null), f('9111111111')).status).toBe('choose');
+  });
+  it('a foreign number is not an Indian one with the same digits', () => {
+    const list = all([party('sg', 'Singapore Co', '+65 9123 4567')]);
+    expect(matchParty(list, noLeads, f(null), f('6591234567')).status).toBe('none');
+  });
+  it('phone wins, however short the name', () => {
+    expect(who('Ganesh', '9825012345')).toMatchObject({ status: 'matched', id: 'ganesh' });
     expect(who(null, '9825012345')).toMatchObject({ status: 'matched', id: 'ganesh', text: '9825012345' });
   });
   it('one phone, two parties is a choice that can be told apart', () => {
@@ -257,7 +341,7 @@ describe('parties', () => {
     const leads = all([party('l1', 'Balaji Store'), party('l2', 'Shree Ganesh Store'), party('l3', 'Ganesh Traders')]);
     expect(who('Balaji Store', null, true, leads)).toMatchObject({ status: 'matched', id: 'l1', partyType: 'lead' });
     expect(who('Shree Ganesh Store', null, true, leads)).toMatchObject({ status: 'matched', id: 'ganesh', partyType: 'contact' });
-    expect(who('Ganesh Traders', null, true, leads)).toMatchObject({ status: 'choose', partyType: 'contact' });
+    expect(who('Ganesh Traders', null, true, leads)).toMatchObject({ status: 'choose', partyType: 'lead' });
   });
 });
 
@@ -298,6 +382,10 @@ describe('payment types', () => {
     ['HDFC Bank cheque', ['Cheque', 'Bank Transfer']], ['bank', ['Cash', 'Bank Transfer']],
   ])('%s in %j is not confirmed', (text, names) => {
     expect(matchPaymentType(types(...names), f(text))).toMatchObject({ status: 'choose', id: null });
+  });
+  it('a list that was cut confirms nothing', () => {
+    expect(matchPaymentType({ ...usual, partial: true }, f('cash'))).toMatchObject({ status: 'choose', id: null });
+    expect(matchExpenseType({ ...types('Fuel'), partial: true }, f('petrol'))).toMatchObject({ status: 'choose', id: null });
   });
   it('is a choice when it is not clear', () => {
     expect(got(matchPaymentType(types('PhonePe', 'Paytm'), f('upi')))).toEqual(['PhonePe', 'Paytm']);

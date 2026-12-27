@@ -35,9 +35,22 @@ export function cleanText(raw: RawField, max: number): AiField<string> {
 /** What people write before the ten digits, alone or together: 0091, 91, 0, 910. */
 const DIAL_PREFIX = /^(?:0091|091|91)?0?(?=[1-9]\d{9}$)/;
 
+/** A plus that is not +91 starts the number of another country. A plus between two
+ *  numbers does not. */
+const FOREIGN = /(?<!\d\s?)\+(?!\s*91)\s*\d/;
+const PHONE_LABEL = /^(ph|phone|m|mo|mob|mobile|tel|no)\d+$/i;
+
+/** The digits, without those inside a code such as a GST number. */
+function phoneDigits(text: string): string {
+  return asciiDigits(text)
+    .replace(/[\p{L}\p{M}\d]+/gu, (word) => (/\p{L}/u.test(word) && !PHONE_LABEL.test(word) ? ' ' : word))
+    .replace(/\D/g, '');
+}
+
 /** Ten digits, or null when it is not an Indian mobile or landline number. */
 export function tenDigits(text: string): string | null {
-  const digits = asciiDigits(text).replace(/\D/g, '').replace(DIAL_PREFIX, '');
+  if (FOREIGN.test(asciiDigits(text))) return null;
+  const digits = phoneDigits(text).replace(DIAL_PREFIX, '');
   return /^[1-9]\d{9}$/.test(digits) ? digits : null;
 }
 
@@ -54,21 +67,18 @@ function firstOfTwo(digits: string): string | null {
 export function cleanPhone(raw: RawField): AiField<string> {
   const { value, sure } = cleanText(raw, 60);
   if (!value) return nothing;
-  const digits = asciiDigits(value).replace(/\D/g, '');
-  // A foreign number that starts with + is not an Indian one, whatever its length.
-  const foreign = /^\(?\+(?!\s*91)/.test(value);
-  const whole = foreign ? null : tenDigits(value);
+  const digits = phoneDigits(value);
+  const whole = tenDigits(value);
   // 91 and eight digits: a real number of ten, or +91 and a number with two missing.
   if (whole) return { value: whole, sure: sure && !(digits.length === 10 && digits.startsWith('91')) };
-  if (!foreign) {
-    // Two numbers in one field: the first good one, but the person looks.
-    for (const piece of value.split(/[/,;|&]|\bor\b/i)) {
-      const one = tenDigits(piece);
-      if (one) return { value: one, sure: false };
-    }
-    const first = firstOfTwo(digits);
-    if (first) return { value: first, sure: false };
+  // Two numbers in one field: the first good one, but the person looks.
+  for (const piece of value.split(/[/,;|&]|\bor\b/i)) {
+    const one = tenDigits(piece);
+    if (one) return { value: one, sure: false };
   }
+  const foreign = FOREIGN.test(asciiDigits(value));
+  const first = foreign ? null : firstOfTwo(digits);
+  if (first) return { value: first, sure: false };
   if (digits.length < 5 || digits.length > 15) return nothing;
   return { value: (foreign ? '+' : '') + digits, sure: false };
 }
@@ -96,7 +106,14 @@ export function commonFraction(text: string): number | null {
 /** A plain, Indian grouped or western grouped number. Anything else is null: "1,5"
  *  could be 1.5 or 15, and guessing between the two is how a wrong amount gets in. */
 export function parseNumber(text: string): number | null {
-  const bare = asciiDigits(text)
+  const bare = withoutCurrency(text);
+  if (!/^(\d+|\d{1,2}(,\d{2})*,\d{3}|\d{1,3}(,\d{3})+)?(\.\d+)?$/.test(bare) || !/\d/.test(bare)) return null;
+  const n = Number(bare.replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+function withoutCurrency(text: string): string {
+  return asciiDigits(text)
     .toLowerCase()
     .trim()
     .replace(/^(₹|(rs|inr|rupees?)\b\.?|(rs|inr)\.?(?=\s*[\d.]))\s*/, '')
@@ -105,18 +122,21 @@ export function parseNumber(text: string): number | null {
     .replace(/\s*(\/[-=]|=00|=|\.?-)$/, '')
     .replace(/\s*(₹|(rs|inr|rupees?)\.?)$/, '')
     .trim();
-  if (!/^(\d+|\d{1,2}(,\d{2})*,\d{3}|\d{1,3}(,\d{3})+)?(\.\d+)?$/.test(bare) || !/\d/.test(bare)) return null;
-  const n = Number(bare.replace(/,/g, ''));
-  return Number.isFinite(n) ? n : null;
 }
+
+/** 5.000 on a bill is five thousand: nobody writes paise with three digits. */
+const DOTTED_THOUSANDS = /^[1-9]\d{0,2}(\.\d{3})+$/;
 
 export function cleanAmount(raw: RawField): AiField<number> {
   const { value, sure } = cleanText(raw, 40);
-  const n = value === null ? null : parseNumber(value);
+  if (value === null) return nothing;
+  const bare = withoutCurrency(value);
+  const dotted = DOTTED_THOUSANDS.test(bare);
+  const n = dotted ? Number(bare.replace(/\./g, '')) : parseNumber(value);
   if (n === null) return nothing;
   const amount = Math.round(n * 100) / 100;
   if (amount <= 0 || amount > MAX_AMOUNT) return nothing;
-  return { value: amount, sure: sure && Math.abs(amount - n) < 1e-6 };
+  return { value: amount, sure: sure && !dotted && Math.abs(amount - n) < 1e-6 };
 }
 
 export function cleanQuantity(raw: RawField): AiField<number> {
@@ -127,7 +147,9 @@ export function cleanQuantity(raw: RawField): AiField<number> {
   if (n === null) return nothing;
   const quantity = Math.round(n * 1000) / 1000;
   if (quantity <= 0 || quantity > MAX_QUANTITY) return nothing;
-  return { value: quantity, sure: sure && Math.abs(quantity - n) < 1e-6 };
+  // "10 rs" is a price that landed in the wrong field, or a pack of that price.
+  const money = /₹|rs|inr|rupee|\/[-=]|=/i.test(value);
+  return { value: quantity, sure: sure && !money && Math.abs(quantity - n) < 1e-6 };
 }
 
 function calendarDate(text: string): string | null {
@@ -174,24 +196,31 @@ export interface CleanLine {
   unit: AiField<string>;
 }
 
-function cleanLines(raw: RawResults['order']['lines']): CleanLine[] {
+/** Up to MAX_LINES, and whether there were more. */
+function cleanLines(raw: RawResults['order']['lines']): { lines: CleanLine[]; more: boolean } {
   const lines: CleanLine[] = [];
   for (const one of raw) {
-    if (lines.length === MAX_LINES) break;
     const line = { product: cleanText(one.product, 150), quantity: cleanQuantity(one.quantity), unit: cleanText(one.unit, 30) };
     // A quantity without a product is kept: the person sees that a line was not read.
-    if (line.product.value !== null || line.quantity.value !== null) lines.push(line);
+    if (line.product.value === null && line.quantity.value === null) continue;
+    if (lines.length === MAX_LINES) return { lines, more: true };
+    lines.push(line);
   }
-  return lines;
+  return { lines, more: false };
 }
 
-const order = (r: RawResults['order']) => ({
-  party: cleanText(r.party, 150),
-  partyPhone: cleanPhone(r.partyPhone),
-  lines: cleanLines(r.lines),
-  notes: cleanText(r.notes, 500),
-  extras: cleanExtras(r.extras),
-});
+const order = (r: RawResults['order']) => {
+  const { lines, more } = cleanLines(r.lines);
+  const extras = cleanExtras(r.extras);
+  if (more) extras.unshift({ label: 'Not read', value: `Only the first ${MAX_LINES} lines were read` });
+  return {
+    party: cleanText(r.party, 150),
+    partyPhone: cleanPhone(r.partyPhone),
+    lines,
+    notes: cleanText(r.notes, 500),
+    extras: extras.slice(0, MAX_EXTRAS),
+  };
+};
 
 const CLEANERS = {
   customer: (r: RawResults['customer']) => ({

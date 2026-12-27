@@ -15,6 +15,7 @@ describe('bundle functions', () => {
     const { fn, client } = rpc({ ok: true, max_voice_seconds: 60, allow_strong: true, ...figures });
     expect(await reserve(client, entry, 'u', 'order', 'photo')).toEqual({ ok: true, maxVoiceSeconds: 60, allowStrong: true, usage });
     expect(fn).toHaveBeenCalledWith('ai_bundle_reserve', { p_account_id: 'a', p_user_id: 'u', p_request_id: 'r', p_record_type: 'order', p_kind: 'photo' });
+    expect(await reserve(rpc({ ok: true, max_voice_seconds: 60, allow_strong: false, ...figures }).client, entry, 'u', 'order', 'photo')).toMatchObject({ ok: true, allowStrong: false });
     expect(await reserve(rpc({ ok: false, code: 'no_right', ...figures }).client, entry, 'u', 'order', 'photo')).toEqual({ ok: false, code: 'no_right', usage });
     expect(await reserve(rpc({ ok: false, code: 'toString' }).client, entry, 'u', 'order', 'photo')).toMatchObject({ ok: false, code: 'ai_unavailable' });
   });
