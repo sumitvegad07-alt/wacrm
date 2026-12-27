@@ -25,6 +25,14 @@
 
 RESET ROLE;
 
+-- Read from the catalog before anything below grants or applies anything: the
+-- migration itself must hand these three to the server.
+SELECT qa('AI00 the migration lets the server call reserve, finish and admin_usage',
+  count(*) = 3, coalesce(string_agg(p.proname, ','), 'none'))
+  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+   AND p.proname IN ('ai_bundle_reserve', 'ai_bundle_finish', 'ai_bundle_admin_usage')
+   AND has_function_privilege('service_role', p.oid, 'EXECUTE');
+
 -- ── Tools ────────────────────────────────────────────────────
 CREATE FUNCTION pg_temp.id(n int) RETURNS uuid LANGUAGE sql AS
 $$ SELECT ('a1b00000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
@@ -91,6 +99,38 @@ BEGIN
     SET enabled = true, seats = 2, entries_per_user = p_each, ends_on = NULL,
         max_voice_seconds = 60, strong_percent = 30;
 END $$;
+
+-- Two REAL sessions, for the locks. The first runs p_first and holds its
+-- transaction open. The second starts p_second, and only when it is waiting for
+-- a lock (or has finished without waiting) does the first commit. Answers what
+-- the second got. Every wait has a limit, so a mistake fails and cannot hang.
+CREATE EXTENSION IF NOT EXISTS dblink SCHEMA public;
+CREATE FUNCTION pg_temp.race(p_first text, p_second text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  c text := format('host=127.0.0.1 port=%s dbname=%L user=%L connect_timeout=5 options=''-c lock_timeout=8000 -c statement_timeout=10000 -c idle_in_transaction_session_timeout=20000''',
+                   current_setting('port'), current_database(), session_user);
+  v_pid int;
+  r text;
+BEGIN
+  PERFORM public.dblink_connect('aib_a', c), public.dblink_connect('aib_b', c);
+  PERFORM public.dblink_exec('aib_a', 'BEGIN');
+  PERFORM * FROM public.dblink('aib_a', p_first) t(x text);
+  SELECT x INTO v_pid FROM public.dblink('aib_b', 'SELECT pg_backend_pid()') t(x int);
+  PERFORM public.dblink_send_query('aib_b', p_second);
+  FOR i IN 1..100 LOOP
+    PERFORM pg_sleep(0.05), pg_stat_clear_snapshot();
+    EXIT WHEN public.dblink_is_busy('aib_b') = 0
+      OR EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = v_pid AND wait_event_type = 'Lock');
+  END LOOP;
+  PERFORM public.dblink_exec('aib_a', 'COMMIT');
+  SELECT x INTO r FROM public.dblink_get_result('aib_b', false) t(x text);
+  PERFORM public.dblink_disconnect('aib_a'), public.dblink_disconnect('aib_b');
+  RETURN r;
+END $$;
+CREATE FUNCTION pg_temp.res_sql(p_user uuid, n int) RETURNS text LANGUAGE sql AS
+$$ SELECT format('SELECT coalesce(r->>''code'', ''ok'') FROM public.ai_bundle_reserve(''cafe0000-0000-0000-0000-0000000000a1'', %L, %L, ''customer'', ''photo'') r', p_user, pg_temp.id(n)) $$;
+CREATE FUNCTION pg_temp.fin_sql(n int, p_outcome text) RETURNS text LANGUAGE sql AS
+$$ SELECT format('SELECT public.ai_bundle_finish(''cafe0000-0000-0000-0000-0000000000a1'', %L, %L, false, null, 0, 0, 0, 0, null)::text', pg_temp.id(n), p_outcome) $$;
 
 -- ── Two companies of our own ─────────────────────────────────
 ALTER TABLE auth.users DISABLE TRIGGER USER;
@@ -168,7 +208,6 @@ SELECT qa('AI11 with grants in place, RLS alone stops a tenant admin writing',
 
 -- Now do what Supabase's default privileges do to every new function, and apply
 -- the migration a second time. It must take all of it back, and lose no data.
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'ai\_bundle\_%' LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO PUBLIC, anon, authenticated', f);
@@ -287,6 +326,14 @@ SELECT qa('AI35 the day after, it is off: not_enabled, and zeros',
   pg_temp.code(:C, :ADM, 204) = 'not_enabled' AND s->>'enabled' = 'false' AND s->>'limit' = '0' AND s->>'used' = '0', s::text)
   FROM pg_temp.st(:ADM) s;
 
+SELECT qa('AI36 the last day ends at midnight in India, 18:30 UTC',
+  public.ai_bundle_day('2026-12-31 18:29:59+00') = '2026-12-31'
+  AND public.ai_bundle_day('2026-12-31 18:30:00+00') = '2027-01-01', '');
+SELECT qa('AI37 status and reserve both ask that function for today (read from their source)',
+  count(*) = 2, coalesce(string_agg(proname, ','), 'none'))
+  FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('ai_bundle_status', 'ai_bundle_reserve')
+   AND prosrc LIKE '%ends_on%public.ai_bundle_day(now())%';
+
 -- ── E: the shared limit ──────────────────────────────────────
 SELECT pg_temp.fresh(1);
 SELECT qa('AI40 the limit is the company''s: two users share it',
@@ -373,6 +420,32 @@ SELECT qa('AI72 the old one cannot slip back in when the places are gone',
 SELECT qa('AI73 a live reservation sent again keeps its own place at a full limit',
   r->>'ok' = 'true' AND r->>'used' = '2', r::text) FROM pg_temp.res(:C, :U1, 501) r;
 
+-- ── G2: two sessions at the same moment ─────────────────────
+SELECT pg_temp.fresh(1);
+SELECT pg_temp.code(:C, :ADM, 550) AS a \gset z_
+SELECT pg_temp.race(pg_temp.res_sql(:U1, 551), pg_temp.res_sql(:U2, 552)) AS got \gset
+SELECT qa('AI74 two sessions ask for the last entry: the second waits, then gets limit_reached',
+  :'got' = 'limit_reached' AND (SELECT count(*) FROM public.ai_bundle_usage WHERE account_id = :C) = 2, :'got');
+
+-- 560 is stale and 561, 562 filled the limit. Its late 'done' is being written
+-- while the phone sends it again: that retry must see the done.
+SELECT pg_temp.fresh(1);
+SELECT pg_temp.code(:C, :U1, 560) AS a \gset z_
+UPDATE public.ai_bundle_usage SET reserved_at = now() - interval '11 minutes' WHERE account_id = :C;
+SELECT pg_temp.code(:C, :U2, 561) AS a, pg_temp.code(:C, :U2, 562) AS b \gset z_
+SELECT pg_temp.race(pg_temp.fin_sql(560, 'done'), pg_temp.res_sql(:U1, 560)) AS got \gset
+SELECT qa('AI75 a retry waits for the finish of the same entry, and sees that it is done',
+  :'got' = 'ok' AND :'z_a' = 'ok' AND :'z_b' = 'ok', :'got');
+
+-- The limit is full. 570 fails while its own retry is waiting, so a place is free
+-- by the time the retry goes on. A count taken before the wait would say full.
+SELECT pg_temp.fresh(1);
+SELECT pg_temp.code(:C, :U1, 570) AS a, pg_temp.code(:C, :U2, 571) AS b \gset z_
+SELECT pg_temp.race(pg_temp.fin_sql(570, 'failed'), pg_temp.res_sql(:U1, 570)) AS got \gset
+SELECT qa('AI76 a retry counts again after waiting, and takes the place its failed try gave back',
+  :'got' = 'ok' AND (SELECT state = 'reserved' AND tries = 2 FROM public.ai_bundle_usage
+                      WHERE account_id = :C AND request_id = pg_temp.id(570)), :'got');
+
 -- ── H: 30 tries an hour for one person ───────────────────────
 SELECT pg_temp.fresh(50);
 SELECT count(*) FILTER (WHERE pg_temp.code(:C, :U1, 600 + n) = 'ok') AS oks FROM generate_series(1, 29) n \gset
@@ -442,7 +515,10 @@ SELECT qa('AI98 the admin figures: used by kind, failed, strong, cost of everyth
   seats = 2 AND entry_limit = 10 AND used = 2 AND photo = 1 AND voice = 1 AND failed = 1 AND strong = 1
   AND cost_paise = 13.625 AND last_used_at IS NOT NULL, row_to_json(a)::text)
   FROM public.ai_bundle_admin_usage(public.ai_bundle_month(now())) a WHERE account_id = :C;
-SELECT qa('AI99 the admin list has a company with a bundle and no use that month',
+SELECT qa('AI99 any day of the month gives that month''s figures',
+  used = 2 AND failed = 1 AND cost_paise = 13.625 AND entry_limit = 10, row_to_json(a)::text)
+  FROM public.ai_bundle_admin_usage(public.ai_bundle_month(now()) + 14) a WHERE account_id = :C;
+SELECT qa('AI101 the admin list has a company with a bundle and no use that month',
   count(*) = 1 AND bool_and(used = 0 AND cost_paise = 0 AND last_used_at IS NULL), count(*)::text)
   FROM public.ai_bundle_admin_usage('2020-01-15') WHERE account_id = :C;
 SELECT qa('AI100 the server may call admin_usage',
@@ -467,6 +543,13 @@ SELECT qa('AI113 last month''s done entry sent again stays in last month',
   r->>'ok' = 'true' AND r->>'used' = '0', r::text) FROM pg_temp.res(:C, :U1, 951) r;
 SELECT qa('AI114 last month''s failed entry sent again is paid from this month',
   r->>'ok' = 'true' AND r->>'used' = '1', r::text) FROM pg_temp.res(:C, :U1, 953) r;
+
+SELECT pg_temp.fresh(1);
+INSERT INTO public.ai_bundle_usage (request_id, account_id, user_id, record_type, kind, month, reserved_at)
+VALUES (pg_temp.id(960), :C, :U1, 'customer', 'photo', (public.ai_bundle_month(now()) - interval '1 month')::date, now() - interval '5 minutes');
+SELECT pg_temp.code(:C, :U2, 961) AS a, pg_temp.code(:C, :U2, 962) AS b \gset z_
+SELECT qa('AI115 a live reservation of last month holds no place in this one: limit_reached',
+  :'z_a' = 'ok' AND :'z_b' = 'ok' AND c = 'limit_reached', c) FROM pg_temp.code(:C, :U1, 960) c;
 
 -- ── L: the tables' own rules, and the end ────────────────────
 SELECT qa('AI120 bad settings are refused by the table: 23514 every time',
@@ -493,4 +576,5 @@ SELECT qa('AI121 the bundle, packs and usage vanish with their account',
   AND (SELECT count(*) FROM public.ai_bundle_accounts WHERE account_id IN (:C, :D)) = 0
   AND (SELECT count(*) FROM public.ai_bundle_packs WHERE account_id IN (:C, :D)) = 0
   AND (SELECT count(*) FROM public.ai_bundle_usage WHERE account_id IN (:C, :D)) = 0, '');
+DROP EXTENSION dblink;
 SELECT set_config('test.uid', '', false);

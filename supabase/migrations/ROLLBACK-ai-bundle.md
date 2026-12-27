@@ -15,15 +15,22 @@ Nothing is lost. A photo being read at that moment still finishes. The next one 
 ## The full rollback
 
 It touches no existing table, so no other screen is affected. **What you lose:** which companies had
-the bundle, their limits and packs, and the record of what the AI cost. Save those first:
+the bundle, their limits and packs, and the record of what the AI cost. Save those first. In the
+Supabase SQL editor run these three one at a time, set the row limit to "No limit", and export each
+result as CSV:
 
 ```sql
 select * from public.ai_bundle_accounts;
+```
+```sql
 select * from public.ai_bundle_packs;
+```
+```sql
 select * from public.ai_bundle_usage order by created_at;
 ```
 
-First deploy a web version without the AI routes, or `/api/ai/*` will answer with errors. Then:
+The web app can stay as it is: without these functions the bundle just looks switched off on the phone.
+The Super Admin > AI Bundle page then says that its database part is missing. Run:
 
 ```sql
 begin;
@@ -33,6 +40,7 @@ drop function if exists public.ai_bundle_reserve(uuid, uuid, uuid, text, text);
 drop function if exists public.ai_bundle_status();
 drop function if exists public.ai_bundle_usage_json(bigint, bigint);
 drop function if exists public.ai_bundle_figures(uuid, date);
+drop function if exists public.ai_bundle_day(timestamptz);
 drop function if exists public.ai_bundle_month(timestamptz);
 drop table if exists public.ai_bundle_usage;
 drop table if exists public.ai_bundle_packs;

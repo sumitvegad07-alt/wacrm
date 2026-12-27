@@ -18,6 +18,9 @@
 -- ============================================================
 
 BEGIN;
+-- The foreign keys to accounts need a lock that every other writer queues behind.
+-- A timeout leaves nothing behind: just run the file again.
+SET LOCAL lock_timeout = '3s';
 
 -- ── Tables ───────────────────────────────────────────────────
 
@@ -100,6 +103,13 @@ LANGUAGE sql STABLE
 SET search_path = ''
 AS $$ SELECT date_trunc('month', p_at AT TIME ZONE 'Asia/Kolkata')::date $$;
 
+-- Today in India, for ends_on. An argument for the same reason.
+CREATE OR REPLACE FUNCTION public.ai_bundle_day(p_at timestamptz)
+RETURNS date
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$ SELECT (p_at AT TIME ZONE 'Asia/Kolkata')::date $$;
+
 CREATE OR REPLACE FUNCTION public.ai_bundle_figures(p_account_id uuid, p_month date)
 RETURNS TABLE (seats integer, entry_limit bigint, used bigint, strong_used bigint)
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -163,7 +173,7 @@ BEGIN
    WHERE p.user_id = auth.uid()
      AND coalesce(p.status, 'active') = 'active'
      AND b.enabled
-     AND (b.ends_on IS NULL OR b.ends_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
+     AND (b.ends_on IS NULL OR b.ends_on >= public.ai_bundle_day(now()))
    LIMIT 1;
 
   IF v_account IS NULL THEN
@@ -207,7 +217,7 @@ BEGIN
   -- after this lock is held, so two phones cannot both see the last entry free.
   SELECT * INTO v_bundle FROM public.ai_bundle_accounts WHERE account_id = p_account_id FOR UPDATE;
   IF NOT FOUND OR NOT v_bundle.enabled
-     OR v_bundle.ends_on < (now() AT TIME ZONE 'Asia/Kolkata')::date THEN
+     OR v_bundle.ends_on < public.ai_bundle_day(now()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'not_enabled') || public.ai_bundle_usage_json(0, 0);
   END IF;
 
@@ -301,6 +311,8 @@ BEGIN
     VALUES (p_request_id, p_account_id, p_user_id, p_record_type, p_kind, v_month);
   END IF;
 
+  -- The strong share is counted per entry: one entry read strongly on all three
+  -- of its tries uses it once.
   SELECT * INTO f FROM public.ai_bundle_figures(p_account_id, v_month);
   RETURN jsonb_build_object(
            'ok', true,
@@ -350,6 +362,7 @@ $$;
 
 -- ── Super Admin: one month, every company ────────────────────
 -- photo + voice = used. cost_paise is everything spent, failures included.
+-- Settings have no history, so a past month shows TODAY's seats and limit.
 
 CREATE OR REPLACE FUNCTION public.ai_bundle_admin_usage(p_month date)
 RETURNS TABLE (account_id uuid, seats integer, entry_limit bigint, used bigint, photo bigint, voice bigint,
@@ -386,6 +399,7 @@ $$;
 -- authenticated by name, so revoking from PUBLIC alone would leave them in.
 
 REVOKE ALL ON FUNCTION public.ai_bundle_month(timestamptz)            FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ai_bundle_day(timestamptz)              FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ai_bundle_figures(uuid, date)           FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ai_bundle_usage_json(bigint, bigint)    FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ai_bundle_status()                      FROM PUBLIC, anon, authenticated;
