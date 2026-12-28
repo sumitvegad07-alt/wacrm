@@ -161,7 +161,7 @@ const KM_LABEL = new RegExp(String.raw`^${KM}\s*[:–-]\s*`, 'iu');
 /** A kilometre reading. Zero is a real one: a new vehicle. */
 export function cleanReading(raw: RawField): AiField<number> {
   const { value, sure } = cleanText(raw, 40);
-  const text = (value ?? '').trim().replace(KM_LABEL, '').replace(KM_WORD, ' ').trim();
+  const text = (value ?? '').trim().replace(KM_LABEL, '').replace(KM_WORD, ' ').trim().replace(/\.$/, '');
   // "10 534" is one number, but it could be two, so the person looks at it.
   const split = /^\p{N}{1,3}( \p{N}{3})+$/u.test(text);
   const n = value === null ? null : parseNumber(split ? text.replace(/ /g, '') : text);
