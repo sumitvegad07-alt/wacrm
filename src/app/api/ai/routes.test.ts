@@ -136,11 +136,13 @@ describe('status', () => {
     h.rpc.mockResolvedValue({ data: { enabled: true, max_voice_seconds: 45, ...figures }, error: null });
     const res = await get();
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({ ok: true, status: { enabled: true, photo, voice, visit: false, maxVoiceSeconds: 45, usage: { used: 0, limit: 150, remaining: 150, resetsOn: '2027-01-01' } } });
+    expect(await res.json()).toEqual({ ok: true, status: { enabled: true, photo, voice, visit: false, more: false, maxVoiceSeconds: 45, usage: { used: 0, limit: 150, remaining: 150, resetsOn: '2027-01-01' } } });
   });
   it('a whole visit can be read only when the database says so', async () => {
     h.rpc.mockResolvedValue({ data: { enabled: true, max_voice_seconds: 45, visit: true, ...figures }, error: null });
-    expect((await (await get()).json()).status.visit).toBe(true);
+    expect((await (await get()).json()).status).toMatchObject({ visit: true, more: false });
+    h.rpc.mockResolvedValue({ data: { enabled: true, max_voice_seconds: 45, visit: true, more: true, ...figures }, error: null });
+    expect((await (await get()).json()).status.more).toBe(true);
   });
   it('is off without the migration', async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } });

@@ -11,12 +11,12 @@
 // and the ordinary save path (rights, prices, schemes, validation) is unchanged.
 // ============================================================
 
-export const AI_CONTRACT_VERSION = 3;
+export const AI_CONTRACT_VERSION = 4;
 
 export const AI_EXTRACT_PATH = '/api/ai/extract';
 export const AI_STATUS_PATH = '/api/ai/status';
 
-export const AI_RECORD_TYPES = ['customer', 'lead', 'order', 'quotation', 'expense', 'payment', 'visit'] as const;
+export const AI_RECORD_TYPES = ['customer', 'lead', 'order', 'quotation', 'expense', 'payment', 'visit', 'expenses', 'activity', 'leave'] as const;
 export type AiRecordType = (typeof AI_RECORD_TYPES)[number];
 
 export const AI_KINDS = ['photo', 'voice'] as const;
@@ -37,7 +37,7 @@ export const AI_MAX_MEDIA_BYTES = 3_000_000;
 export const AI_PHOTO_LONG_EDGE = 2000;
 
 /** The parts of a visit that depend on the plan, the module and the person's rights.
- *  Feedback and the follow-up are always read. */
+ *  Feedback and the activities are always read. */
 export const AI_VISIT_PARTS = ['order', 'payment', 'deal', 'quotation'] as const;
 export type AiVisitPart = (typeof AI_VISIT_PARTS)[number];
 
@@ -52,6 +52,18 @@ export interface AiVisitInfo {
 export const AI_MOODS = ['Excellent', 'Good', 'Average', 'Poor'] as const;
 export type AiMood = (typeof AI_MOODS)[number];
 
+/** The words of the activity form. */
+export const AI_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
+export type AiPriority = (typeof AI_PRIORITIES)[number];
+
+/** How much of a day of leave is taken, in the words of the leave form. */
+export const AI_LEAVE_PARTS = ['full', 'first_half', 'second_half', 'quarter'] as const;
+export type AiLeavePart = (typeof AI_LEAVE_PARTS)[number];
+
+/** At most this many names in `choices`, each at most this long. The server drops the rest. */
+export const AI_MAX_CHOICES = 40;
+export const AI_CHOICE_LENGTH = 60;
+
 export interface AiExtractRequest {
   /** Made on the phone, one per photo or recording. Re-sending the same id after a
    *  lost connection is the same entry and is never counted twice. */
@@ -65,6 +77,9 @@ export interface AiExtractRequest {
   capturedAt?: string;
   /** Needed for recordType 'visit', ignored for the others. */
   visit?: AiVisitInfo;
+  /** The company's own names to choose from: the activity types for 'activity' and
+   *  'visit', the leave types for 'leave'. Ignored for the others. */
+  choices?: string[];
   media: { mimeType: string; base64: string };
 }
 
@@ -177,6 +192,56 @@ export interface AiExpenseResult {
   extras: AiExtra[];
 }
 
+/** One of several expenses told at once. */
+export type AiExpenseItem = Omit<AiExpenseResult, 'recordType' | 'extras'>;
+
+/** The expenses of a day, one after the other. */
+export interface AiExpensesResult {
+  recordType: 'expenses';
+  /** In the order told. Never empty. */
+  items: AiExpenseItem[];
+  extras: AiExtra[];
+}
+
+/** One thing to do, or a note. */
+export interface AiActivity {
+  /** One of the `choices`, or null. */
+  type: AiField<string>;
+  what: AiField<string>;
+  /** YYYY-MM-DD, today or later. */
+  date: AiField<string>;
+  /** HH:MM, 24 hours. */
+  time: AiField<string>;
+  /** Null when nothing was said about it. */
+  priority: AiPriority | null;
+  /** Who has to do it, when it is somebody else. The phone finds the person. */
+  person: string | null;
+}
+
+export interface AiActivityResult {
+  recordType: 'activity';
+  /** Never empty. The party's text is null when nobody was named. */
+  items: (AiActivity & { party: AiPartyMatch })[];
+  extras: AiExtra[];
+}
+
+export interface AiLeaveDay {
+  /** YYYY-MM-DD */
+  date: string;
+  part: AiLeavePart;
+  sure: boolean;
+}
+
+export interface AiLeaveResult {
+  recordType: 'leave';
+  /** One of the `choices`, or null. */
+  leaveType: AiField<string>;
+  /** Every day from the first to the last, Sundays and holidays too, oldest first. */
+  days: AiLeaveDay[];
+  reason: AiField<string>;
+  extras: AiExtra[];
+}
+
 export interface AiPaymentResult {
   recordType: 'payment';
   party: AiPartyMatch;
@@ -210,8 +275,8 @@ export interface AiVisitResult {
   } | null;
   mood: AiField<AiMood>;
   feedback: AiField<string>;
-  /** The date is YYYY-MM-DD, today or later. */
-  followUp: { date: AiField<string>; what: AiField<string> };
+  /** What is to be done next: a visit, a call, a promise. */
+  activities: AiActivity[];
   /** The words about a discount. The server never works it into a price. */
   discountSaid: string | null;
   extras: AiExtra[];
@@ -224,7 +289,10 @@ export type AiResult =
   | AiQuotationResult
   | AiExpenseResult
   | AiPaymentResult
-  | AiVisitResult;
+  | AiVisitResult
+  | AiExpensesResult
+  | AiActivityResult
+  | AiLeaveResult;
 
 export interface AiUsage {
   used: number;
@@ -243,6 +311,8 @@ export interface AiStatus {
   /** The server AND the database can take recordType 'visit'. Missing from a version 1
    *  or 2 server: then the phone keeps the visit screens without it. */
   visit?: boolean;
+  /** The same for 'expenses', 'activity' and 'leave'. */
+  more?: boolean;
   usage: AiUsage;
 }
 

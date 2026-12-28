@@ -96,7 +96,7 @@ describe('extract: refused before anything is reserved', () => {
   });
   it('passes on the refusal of the database', async () => {
     const { deps, go } = setup({ reserve: async () => ({ ok: false, code: 'limit_reached', usage: usage(150) }) });
-    expect(await go(photo())).toEqual({ ok: false, code: 'limit_reached', message: "This month's AI entries are finished. You can still type it in.", usage: usage(150) });
+    expect(await go(photo())).toEqual({ ok: false, code: 'limit_reached', message: AI_ERROR_MESSAGES.limit_reached, usage: usage(150) });
     expect(deps.finish).not.toHaveBeenCalled();
     expect(deps.ask).not.toHaveBeenCalled();
   });

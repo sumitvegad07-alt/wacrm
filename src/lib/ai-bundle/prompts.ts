@@ -1,4 +1,4 @@
-import type { AiKind, AiRecordType, AiVisitInfo, AiVisitPart } from './contract';
+import { AI_CHOICE_LENGTH, AI_MAX_CHOICES, type AiKind, type AiRecordType, type AiVisitInfo, type AiVisitPart } from './contract';
 
 const SHARED = `You read one photo or one voice note from a field salesperson in India and fill in the fields of a form. A person checks your answer before anything is saved.
 
@@ -25,7 +25,13 @@ const PLACE = `- city, state and pincode are often said or written inside the ad
 
 const PARTY = `- partyPhone: the phone number of that same party, not of anyone else.`;
 
-const BY_TYPE: Record<Exclude<AiRecordType, 'visit'>, string> = {
+const EXPENSE = `- expenseType: what the money was for, in one or two words, for example "petrol", "food", "hotel", "bus", "toll". When kilometre readings of a journey are given, it is "travel", with the vehicle when it is named: "bike travel".
+- odometerStart, odometerEnd: the kilometre readings at the start and at the end of a journey, digits only. Give them exactly as said, also when the end is smaller than the start. One number that is only a distance is not a reading: put it in extras.
+- amount: the final amount paid, taxes included, digits only. A kilometre reading is never an amount, and an amount is never worked out from kilometres: when no money is named, it is null. Not a subtotal and not the cash handed over. When the bill shows a rate and a quantity, check that they give this amount; when they do not, look again, and set sure to false if it stays unclear.
+- date: the date of the bill, or the day the person says.
+- remarks: a short useful note, for example the name of the shop or the route. Null when there is nothing to add.`;
+
+const BY_TYPE: Record<Exclude<AiRecordType, 'visit' | 'activity' | 'leave'>, string> = {
   customer: `The form is a new customer, usually a shop board or a GST certificate.
 - shopName: the name of the shop or business. On a GST certificate use the trade name; if there is none, the legal name.
 - contactPerson: the owner or the person to talk to.
@@ -46,11 +52,12 @@ ${ITEMS}`,
 ${PARTY}
 ${ITEMS}`,
   expense: `The form is one expense of the salesperson, usually a bill or a receipt.
-- expenseType: what the money was for, in one or two words, for example "petrol", "food", "hotel", "bus", "toll". When kilometre readings of a journey are given, it is "travel", with the vehicle when it is named: "bike travel".
-- odometerStart, odometerEnd: the kilometre readings at the start and at the end of a journey, digits only. Give them exactly as said, also when the end is smaller than the start. One number that is only a distance is not a reading: put it in extras.
-- amount: the final amount paid, taxes included, digits only. A kilometre reading is never an amount, and an amount is never worked out from kilometres: when no money is named, it is null. Not a subtotal and not the cash handed over. When the bill shows a rate and a quantity, check that they give this amount; when they do not, look again, and set sure to false if it stays unclear.
-- date: the date of the bill, or the day the person says.
-- remarks: a short useful note, for example the name of the shop or the route. Null when there is nothing to add.`,
+${EXPENSE}`,
+  expenses: `The form is a list of the salesperson's expenses, often a whole day told in one go. Usually there is one item, or a few.
+- items: one entry for each expense, in the order told. Two different things paid for are two items: "food 200 and toll 80". One bill is one item with its final amount, not one item for each line of the bill. The start and the end reading of one journey belong to one item. A total of all the expenses together is not an item. If the speaker corrects himself, use the last version.
+In each item:
+${EXPENSE}
+- A day that is said once ("today", "yesterday I spent") counts for every expense told with it.`,
   payment: `The form is one payment received from a customer: a cheque, a UPI screenshot, or speech.
 - party: the customer who paid. On a cheque that is the account holder who signs, not the name after "Pay". On a UPI screenshot it is the sender, not the receiver.
 ${PARTY}
@@ -61,13 +68,42 @@ ${PARTY}
 - notes: anything else useful, for example the bank's name. Null when there is nothing to add.`,
 };
 
+const quoted = (choices: string[]) => choices.map((c) => `"${c}"`).join(', ');
+
+/** The company's own names. They come from the phone, so nothing in them can look like the rest of the prompt. */
+export function cleanChoices(choices: string[] | undefined): string[] {
+  const clean = (choices ?? []).map((c) => c.replace(/[\p{Cc}"<>`]+/gu, ' ').replace(/\s+/g, ' ').trim()).filter((c) => c && c.length <= AI_CHOICE_LENGTH);
+  return [...new Set(clean)].slice(0, AI_MAX_CHOICES);
+}
+
+const activityFields = (choices: string[]) => `  - type: ${choices.length > 0 ? `exactly one of ${quoted(choices)}. Choose the one that fits best: "visit him again" is a visit, "phone him" a call, "remind me" a follow-up. When none really fits, take the most general one with sure false` : 'null'}.
+  - what: what is to be done, in a few simple English words, for example "Bring the new rate list". Translate it when it was said in Hindi or Gujarati. Add nothing of your own.
+  - date: the day it is to be done, always today or later. "Kal" and "parso" are in the future here, and a weekday is the next one after today. "Next week" without a day is seven days from today with sure false. Null when no day was said.
+  - time: HH:MM in 24 hours, only when a time was said. "4 baje" for a meeting or a call is 16:00. "Morning" or "evening" is not a time: put it in what.
+  - priority: "Low", "Medium", "High" or "Urgent", only when the speaker says how important it is. Otherwise null.
+  - person: the name of the colleague who has to do it, only when it is somebody else than the speaker. Otherwise null.`;
+
+const activityPrompt = (choices: string[]) => `The form is a list of activities of the salesperson: a task, a call, a meeting, a follow-up or a note. Usually there is one item, or a few.
+- items: one entry for each thing to do, in the order told. "Call Ramesh tomorrow and send him the rates" is one item when it is one job, and two items when they have different days or different people. If the speaker corrects himself, use the last version.
+${activityFields(choices)}
+  - party: the customer, shop or lead it is about, by name. Null when nobody was named. A colleague is not a party.
+  - partyPhone: the phone number of that same party, only when it was given.
+- Something that has happened already and needs nothing more is a note, when there is a type for it. Its date is null.`;
+
+const leavePrompt = (choices: string[]) => `The form is a request of the salesperson for leave.
+- leaveType: ${choices.length > 0 ? `exactly one of ${quoted(choices)}, only when what was said points to it: "I am ill" points to sick leave. Otherwise null` : 'null'}.
+- spans: the days of leave, one entry for each unbroken row of days with the same part. "Monday and Tuesday, Tuesday only half" is two entries. One day has the same from and to.
+  - from, to: the first and the last day, YYYY-MM-DD. "Kal" and "parso" are in the future unless the speaker says that it is over, and a weekday is the next one after today. "Two days from Monday" is Monday and Tuesday.
+  - part: "full", "first_half", "second_half" or "quarter". A day is full unless something else was said. The morning is "first_half", the afternoon or "after lunch" is "second_half". For half a day without saying which half it is "first_half" with sure false.
+- reason: why, in one short, simple English sentence. Translate it when it was said in Hindi or Gujarati. Null when no reason was given: never make one up.`;
+
 /** Order and payment belong to a customer, deal and quotation to a lead. */
 export function visitParts(visit: AiVisitInfo): Record<AiVisitPart, boolean> {
   const may = (part: AiVisitPart, targetType: AiVisitInfo['targetType']) => visit.targetType === targetType && visit.parts.includes(part);
   return { order: may('order', 'Customer'), payment: may('payment', 'Customer'), deal: may('deal', 'Lead'), quotation: may('quotation', 'Lead') };
 }
 
-function visitPrompt(visit: AiVisitInfo): string {
+function visitPrompt(visit: AiVisitInfo, choices: string[]): string {
   const may = visitParts(visit);
   const products = may.order || may.deal || may.quotation;
   const creates = [may.deal && 'deal', may.quotation && 'quotation'].filter(Boolean);
@@ -90,14 +126,22 @@ function visitPrompt(visit: AiVisitInfo): string {
       : '- paymentAmount, paymentType, paymentDate, paymentReference and paymentNotes are null. When money was talked about, say so in feedback.',
     `- mood: how the visit went, exactly one of "Excellent", "Good", "Average", "Poor". Set sure to true only when the speaker says how it went. When it only follows from what happened, give your best word with sure false. When nothing points to it, it is null.
 - feedback: what the shop said or what happened, in short, simple English sentences, without the goods and the payment that are in their own fields. Translate it when it was said in Hindi or Gujarati. Add nothing of your own.
-- followUpDate: the day of the next visit, call or promise, always today or later. "Kal" and "parso" are in the future here, and a weekday is the next one after today. Null when no day was said.
-- followUpWhat: what is to be done then, in a few simple English words, for example "Visit again" or "Bring the new rate list". Null when nothing is to be done.`,
+- activities: what is to be done next for this place, one entry for each thing: the next visit, a call, a promise. An empty list when nothing is to be done. The goods and the payment of today are not activities. Do not repeat them in feedback.
+${activityFields(choices)}`,
   ];
   return all.join('\n');
 }
 
-export function systemPrompt(recordType: AiRecordType, visit: AiVisitInfo = { targetType: 'Customer', parts: [] }): string {
-  return `${SHARED}\n\n${recordType === 'visit' ? visitPrompt(visit) : BY_TYPE[recordType]}`;
+export function systemPrompt(recordType: AiRecordType, visit: AiVisitInfo = { targetType: 'Customer', parts: [] }, choices: string[] = []): string {
+  const form = () => {
+    switch (recordType) {
+      case 'visit': return visitPrompt(visit, choices);
+      case 'activity': return activityPrompt(choices);
+      case 'leave': return leavePrompt(choices);
+      default: return BY_TYPE[recordType];
+    }
+  };
+  return `${SHARED}\n\n${form()}`;
 }
 
 /** Today in India, YYYY-MM-DD. */

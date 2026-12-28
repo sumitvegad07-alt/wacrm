@@ -16,17 +16,19 @@ const RAW = {
   lines: [] as { product: ReturnType<typeof f>; quantity: ReturnType<typeof f>; unit: ReturnType<typeof f> }[],
   notes: f(null), create: f(null), discount: f(null),
   paymentAmount: f(null), paymentType: f(null), paymentDate: f(null), paymentReference: f(null), paymentNotes: f(null),
-  mood: f(null), feedback: f(null), followUpDate: f(null), followUpWhat: f(null), extras: [],
+  mood: f(null), feedback: f(null), activities: [] as object[], extras: [],
 };
+const CHOICES = ['Call', 'Visit', 'Follow up'];
+const todo = (o: object = {}) => ({ type: f('Visit'), what: f(null), date: f(null), time: f(null), priority: f(null), person: f(null), ...o });
 const line = (p: string, q: string | null, sure = true) => ({ product: f(p, sure), quantity: f(q), unit: f('box') });
 const FULL = {
   ...RAW,
   lines: [line('Mango Drink', '10')],
   paymentAmount: f('5,000'), paymentType: f('cash'),
-  mood: f('good'), feedback: f('Owner wants the new rate list'), followUpDate: f('2027-01-04'), followUpWhat: f('Visit again'),
+  mood: f('good'), feedback: f('Owner wants the new rate list'), activities: [todo({ what: f('Visit again'), date: f('2027-01-04') })],
 };
 const clean = (raw: object) => {
-  const r = cleanRecord('visit', { ...RAW, ...raw } as never, TODAY);
+  const r = cleanRecord('visit', { ...RAW, ...raw } as never, TODAY, CHOICES);
   if (r.recordType !== 'visit') throw new Error();
   return r;
 };
@@ -51,7 +53,7 @@ async function read(raw: object, visit: unknown, o: Partial<ServiceDeps> = {}) {
     log: vi.fn(), later: vi.fn(), now: Date.now,
     ...o,
   } as ServiceDeps;
-  const body = { requestId: ID, recordType: 'visit', kind: 'voice', language: 'auto', media: { mimeType: 'audio/aac', base64: VOICE }, visit };
+  const body = { requestId: ID, recordType: 'visit', kind: 'voice', language: 'auto', media: { mimeType: 'audio/aac', base64: VOICE }, visit, choices: CHOICES };
   return { answer: await extract(body, deps, Date.now()), deps, ask };
 }
 const shop = (...parts: AiVisitInfo['parts']): AiVisitInfo => ({ targetType: 'Customer', parts });
@@ -69,7 +71,7 @@ describe('one voice note for the whole visit', () => {
       payment: { amount: { value: 5000, sure: true }, paymentType: { status: 'matched', id: 't1' }, date: { value: null } },
       mood: { value: 'Good', sure: true },
       feedback: { value: 'Owner wants the new rate list', sure: true },
-      followUp: { date: { value: '2027-01-04', sure: true }, what: { value: 'Visit again' } },
+      activities: [{ type: { value: 'Visit', sure: true }, date: { value: '2027-01-04', sure: true }, what: { value: 'Visit again' }, priority: null, person: null }],
       create: null, discountSaid: null,
     });
   });
@@ -131,9 +133,10 @@ describe('cleaning', () => {
     expect(clean({ mood: f('okay') }).values.mood).toEqual({ value: null, sure: false });
   });
   it('a follow-up is today or later, never in the past', () => {
-    expect(clean({ followUpDate: f(TODAY) }).values.followUpDate.value).toBe(TODAY);
-    expect(clean({ followUpDate: f('2026-12-27') }).values.followUpDate.value).toBeNull();
-    expect(clean({ followUpDate: f('2028-06-01') }).values.followUpDate).toEqual({ value: '2028-06-01', sure: false });
+    const date = (day: string) => clean({ activities: [todo({ what: f('Call'), date: f(day) })] }).values.activities[0].date;
+    expect(date(TODAY).value).toBe(TODAY);
+    expect(date('2026-12-27').value).toBeNull();
+    expect(date('2028-06-01')).toEqual({ value: '2028-06-01', sure: false });
   });
   it('a discount is kept as words and never as a number in the order', () => {
     expect(clean({ discount: f('5 percent discount') }).values.discount.value).toBe('5 percent discount');
@@ -147,7 +150,7 @@ describe('is the answer good enough', () => {
   it('anything that was told is something', () => {
     expect(hasAnything(clean({}))).toBe(false);
     expect(hasAnything(clean({ feedback: f('ok') }))).toBe(true);
-    expect(hasAnything(clean({ followUpDate: f('2027-01-04') }))).toBe(true);
+    expect(hasAnything(clean({ activities: [todo({ date: f('2027-01-04') })] }))).toBe(true);
     expect(hasAnything(clean({ paymentAmount: f('100') }))).toBe(true);
     expect(hasAnything(clean({ lines: [line('Soap', '1')] }))).toBe(true);
   });
@@ -163,7 +166,7 @@ describe('is the answer good enough', () => {
 describe('the instructions', () => {
   it('say what kal means for each date', () => {
     const text = systemPrompt('visit', shop('order', 'payment'));
-    expect(text).toMatch(/followUpDate: .*today or later/);
+    expect(text).toMatch(/date: the day it is to be done, always today or later/);
     expect(text).toContain('Leave out a sentence that is not about one of these');
   });
   it('a photo in a visit is the written order', () => {

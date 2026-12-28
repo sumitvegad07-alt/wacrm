@@ -243,8 +243,8 @@ SELECT qa('AI15 a tenant admin cannot call reserve, finish or admin_usage: 42501
 SELECT qa('AI16 anon cannot call status: 42501, and a signed-in person can',
   pg_temp.try_as('anon', 'SELECT public.ai_bundle_status()') = '42501'
   AND pg_temp.try_as('authenticated', 'SELECT public.ai_bundle_status()') = 'ok:1', '');
-SELECT qa('AI17 status is the ONLY ai_bundle function a tenant role can run',
-  coalesce(string_agg(DISTINCT p.proname, ','), '') = 'ai_bundle_status'
+SELECT qa('AI17 status and "nothing left" are the ONLY ai_bundle functions a tenant role can run',
+  coalesce(string_agg(DISTINCT p.proname, ','), '') = 'ai_bundle_credits_asked,ai_bundle_status'
   AND bool_and(r.rolname = 'authenticated'), string_agg(r.rolname || ':' || p.proname, ','))
   FROM pg_proc p, pg_roles r
  WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'ai\_bundle\_%'
@@ -323,7 +323,53 @@ UPDATE public.employee_roles SET permissions = '{"create_contacts":true}' WHERE 
 SELECT qa('AI29e a visit is counted once, like every other entry',
   (SELECT count(*) = 2 AND bool_and(record_type = 'visit') FROM public.ai_bundle_usage WHERE account_id = :C), '');
 SELECT qa('AI29f status tells the phone that a whole visit can be read, only where the bundle is on',
-  pg_temp.st(:ADM)->>'visit' = 'true' AND coalesce(pg_temp.st(:DADM)->>'visit', 'false') = 'false', '');
+  pg_temp.st(:ADM)->>'visit' = 'true' AND pg_temp.st(:ADM)->>'more' = 'true'
+  AND coalesce(pg_temp.st(:DADM)->>'visit', 'false') = 'false' AND coalesce(pg_temp.st(:DADM)->>'more', 'false') = 'false', '');
+
+-- Several expenses, activities and leave: each with its own right, on every plan that has it.
+SELECT qa('AI29g the right to add customers is no right for any of the three',
+  pg_temp.code(:C, :U2, 195, 'expenses') = 'no_right' AND pg_temp.code(:C, :U2, 196, 'activity') = 'no_right'
+  AND pg_temp.code(:C, :U2, 197, 'leave') = 'no_right', '');
+UPDATE public.accounts SET subscription_plan = 'CRM' WHERE id = :C;
+UPDATE public.employee_roles SET permissions = '{"create_task":true,"view_leaves":true,"create_expenses":true}' WHERE id = :ROLE_ONE;
+SELECT qa('AI29h plan CRM: activities and leave yes, expenses no',
+  pg_temp.code(:C, :U2, 195, 'expenses') = 'no_right' AND pg_temp.code(:C, :U2, 196, 'activity') = 'ok'
+  AND pg_temp.code(:C, :U2, 197, 'leave') = 'ok', '');
+UPDATE public.accounts SET subscription_plan = 'WFA' WHERE id = :C;
+SELECT qa('AI29i plan WFA: expenses too', pg_temp.code(:C, :U2, 195, 'expenses') = 'ok', '');
+UPDATE public.accounts SET subscription_plan = 'CRM_SFA' WHERE id = :C;
+UPDATE public.employee_roles SET permissions = '{"create_contacts":true}' WHERE id = :ROLE_ONE;
+
+-- Somebody taps Photo or Speak and nothing is left.
+CREATE FUNCTION pg_temp.asked(p_user uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+  PERFORM set_config('test.uid', p_user::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  r := public.ai_bundle_credits_asked()::text;
+  PERFORM set_config('role', 'none', true);
+  RETURN r;
+END $$;
+SELECT pg_temp.fresh(5);
+SELECT qa('AI29j entries left: nobody is told anything',
+  pg_temp.asked(:U1) = 'false' AND NOT EXISTS (SELECT 1 FROM public.notifications WHERE category = 'ai_credits'), '');
+SELECT pg_temp.fresh(0);
+-- Asked first: one statement does not see the rows it has just written.
+SELECT pg_temp.asked(:U1) AS told \gset
+SELECT qa('AI29k nothing left: every admin is told, and only the admins of this company',
+  :'told' = 'true'
+  AND (SELECT count(*) = 1 AND bool_and(n.account_id = :C AND p.user_id = :ADM) FROM public.notifications n
+         JOIN public.profiles p ON p.id = n.recipient_user_id WHERE n.category = 'ai_credits'), '');
+SELECT qa('AI29l a second try in the same month tells nobody again',
+  pg_temp.asked(:U2) = 'false' AND (SELECT count(*) = 1 FROM public.notifications WHERE category = 'ai_credits'), '');
+UPDATE public.notifications SET data = '{"month":"2020-01-01"}' WHERE category = 'ai_credits';
+SELECT qa('AI29m the admin who taps it is not told by the bell',
+  pg_temp.asked(:ADM) = 'false' AND (SELECT count(*) = 1 FROM public.notifications WHERE category = 'ai_credits'), '');
+SELECT qa('AI29n a new month is a new message', pg_temp.asked(:U1) = 'true', '');
+SELECT qa('AI29o a company without the bundle: nothing', pg_temp.asked(:DADM) = 'false', '');
+SELECT qa('AI29p without signing in it cannot be called',
+  NOT has_function_privilege('anon', 'public.ai_bundle_credits_asked()', 'EXECUTE'), '');
+DELETE FROM public.notifications WHERE category = 'ai_credits';
 
 -- ── D: who the person is ─────────────────────────────────────
 SELECT pg_temp.fresh(5);

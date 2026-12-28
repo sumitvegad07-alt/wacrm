@@ -12,10 +12,11 @@ update public.ai_bundle_accounts set enabled = false, updated_at = now() where e
 
 Nothing is lost. A photo being read at that moment still finishes. The next one is refused.
 
-## Only the visit part
+## Only the part of visits, activities, several expenses and leave
 
-Undoes `20261228120000_ai_bundle_visit.sql`: run `20261227180000_ai_bundle.sql` again. The phones then
-go back to the visit screens without speaking. Entries that were made stay, and so does the wider check.
+Undoes `20261228120000_ai_bundle_visit.sql`: run `20261227180000_ai_bundle.sql` again, then
+`drop function if exists public.ai_bundle_credits_asked();`. The phones then go back to the visit,
+activity, expense and leave screens without speaking. Entries that were made stay, and so does the wider check.
 
 ## The full rollback
 
@@ -39,6 +40,7 @@ The Super Admin > AI Bundle page then says that its database part is missing. Ru
 
 ```sql
 begin;
+drop function if exists public.ai_bundle_credits_asked();
 drop function if exists public.ai_bundle_admin_usage(date);
 drop function if exists public.ai_bundle_finish(uuid, uuid, text, boolean, text, integer, integer, numeric, numeric, text);
 drop function if exists public.ai_bundle_reserve(uuid, uuid, uuid, text, text);

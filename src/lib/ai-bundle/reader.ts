@@ -88,6 +88,8 @@ export interface ReadInput {
   recordType: AiRecordType;
   /** Set for a visit: which parts to read. */
   visit?: AiVisitInfo;
+  /** The company's own names to choose from, already cleaned. */
+  choices?: string[];
   photo: Photo | null;
   transcript: string | null;
   allowStrong: boolean;
@@ -99,7 +101,7 @@ export interface ReadInput {
 
 export async function readRecord(input: ReadInput, ask: AskClaude, now: () => number = Date.now, models = modelIds()): Promise<ReadResult> {
   const { recordType, photo, transcript } = input;
-  const system = systemPrompt(recordType, input.visit);
+  const system = systemPrompt(recordType, input.visit, input.choices);
   const text = userPrompt(photo ? 'photo' : 'voice', transcript, input.madeAt);
   const spend: ReadSpend = { model: null, strong: false, inputTokens: 0, outputTokens: 0, costPaise: 0 };
   let answered = false;
@@ -127,7 +129,7 @@ export async function readRecord(input: ReadInput, ask: AskClaude, now: () => nu
     spend.costPaise += modelCostPaise(model, answer.inputTokens, answer.outputTokens);
     // Refusal, cut off, schema not met, or a reason that does not exist yet: no answer.
     if (answer.stopReason !== 'end_turn' || answer.text === null) return null;
-    return parse(recordType, answer.text, indiaDate(input.madeAt));
+    return parse(recordType, answer.text, indiaDate(input.madeAt), input.choices);
   };
 
   const first = await call(models.first, FIRST_TIMEOUT_MS);
@@ -149,7 +151,7 @@ function isTimeout(e: unknown): boolean {
   return e instanceof DeadlineError || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError;
 }
 
-function parse(recordType: AiRecordType, text: string, today: string): CleanRecord | null {
+function parse(recordType: AiRecordType, text: string, today: string, choices?: string[]): CleanRecord | null {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -158,10 +160,14 @@ function parse(recordType: AiRecordType, text: string, today: string): CleanReco
   }
   const checked = RAW_SCHEMAS[recordType].safeParse(json);
   // The schema was picked by the same recordType, which TypeScript cannot follow here.
-  return checked.success ? cleanRecord(recordType, checked.data as never, today) : null;
+  return checked.success ? cleanRecord(recordType, checked.data as never, today, choices) : null;
 }
 
 type AnyField = AiField<string | number>;
+
+/** Money, or the readings that it follows from. */
+const expenseValue = (i: Extract<CleanRecord, { recordType: 'expenses' }>['values']['items'][number]): AnyField =>
+  (i.amount.value === null && i.odometerEnd.value !== null ? { value: i.odometerEnd.value, sure: i.odometerStart.sure && i.odometerEnd.sure } : i.amount);
 
 /** The fields without which the form is not worth much. Orders are judged by line. */
 function mainFields(r: CleanRecord): AnyField[] {
@@ -179,14 +185,22 @@ function mainFields(r: CleanRecord): AnyField[] {
       return r.values.lines.map((l) => l.product);
     case 'visit':
       return [...r.values.lines.map((l) => l.product), r.values.paymentAmount];
+    case 'expenses':
+      return r.values.items.map(expenseValue);
+    case 'activity':
+      return r.values.items.map((i) => i.what);
+    case 'leave':
+      return r.values.days.map((d) => ({ value: d.date, sure: d.sure }));
   }
 }
+
+const COUNTED: AiRecordType[] = ['order', 'quotation', 'visit', 'expenses', 'activity'];
 
 /** For an order: how many lines have a product. An answer with fewer lost some. For
  *  the others only whether there is a main field: one good name beats two bad ones. */
 function mainCount(r: CleanRecord): number {
   const read = mainFields(r).filter((f) => f.value !== null).length;
-  return r.recordType === 'order' || r.recordType === 'quotation' || r.recordType === 'visit' ? read : Math.min(read, 1);
+  return COUNTED.includes(r.recordType) ? read : Math.min(read, 1);
 }
 
 /** At least one main field was read, and none of those read is in doubt. A field that
@@ -201,6 +215,11 @@ export function mainFieldsClear(r: CleanRecord): boolean {
     // any case, so a doubt there is not worth a second look.
     const { lines, paymentAmount } = r.values;
     return hasAnything(r) && lines.every((l) => l.product.sure && l.quantity.sure) && (paymentAmount.value === null || paymentAmount.sure);
+  }
+  // Every one of a list needs its own: one expense without an amount is worth a second look.
+  if (r.recordType === 'expenses' || r.recordType === 'activity' || r.recordType === 'leave') {
+    const all = mainFields(r);
+    return all.length > 0 && all.every((f) => f.value !== null && f.sure);
   }
   const read = mainFields(r).filter((f) => f.value !== null);
   return read.length > 0 && read.every((f) => f.sure);
@@ -220,6 +239,11 @@ export function hasAnything(r: CleanRecord): boolean {
     case 'lead':
       return Object.values(r.values).some((v) => !Array.isArray(v) && v.value !== null);
     case 'visit':
-      return mainCount(r) > 0 || [r.values.mood, r.values.feedback, r.values.followUpDate, r.values.followUpWhat, r.values.paymentType].some((f) => f.value !== null);
+      return mainCount(r) > 0 || r.values.activities.length > 0 || [r.values.mood, r.values.feedback, r.values.paymentType].some((f) => f.value !== null);
+    case 'expenses':
+    case 'activity':
+      return r.values.items.length > 0;
+    case 'leave':
+      return r.values.days.length > 0 || r.values.reason.value !== null || r.values.leaveType.value !== null;
   }
 }

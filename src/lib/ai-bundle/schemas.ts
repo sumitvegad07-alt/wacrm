@@ -49,6 +49,8 @@ const payment = z.object({
   extras,
 });
 
+const activity = z.object({ type: field, what: field, date: field, time: field, priority: field, person: field });
+
 const visit = z.object({
   lines,
   notes: field,
@@ -61,12 +63,15 @@ const visit = z.object({
   paymentNotes: field,
   mood: field,
   feedback: field,
-  followUpDate: field,
-  followUpWhat: field,
+  activities: z.array(activity),
   extras,
 });
 
-export const RAW_SCHEMAS = { customer, lead, order, quotation: order, expense, payment, visit } as const satisfies Record<AiRecordType, z.ZodType>;
+const expenses = z.object({ items: z.array(expense.omit({ extras: true })), extras });
+const activities = z.object({ items: z.array(activity.extend({ party: field, partyPhone: field })), extras });
+const leave = z.object({ leaveType: field, spans: z.array(z.object({ from: field, to: field, part: field })), reason: field, extras });
+
+export const RAW_SCHEMAS = { customer, lead, order, quotation: order, expense, payment, visit, expenses, activity: activities, leave } as const satisfies Record<AiRecordType, z.ZodType>;
 
 /** The answer to "which product of the list is meant", see pick.ts. */
 const products = z.object({ lines: z.array(z.object({ line: z.number().int(), choice: z.number().int().nullable() })) });

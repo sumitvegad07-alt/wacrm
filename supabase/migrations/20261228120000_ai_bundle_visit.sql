@@ -1,9 +1,14 @@
 -- ============================================================
--- AI Bundle: one voice note for a whole visit.
+-- AI Bundle: a whole visit, several expenses, activities and leave.
 --
--- Adds the record type 'visit' to what a photo or voice note may be, and lets
--- ai_bundle_status() say so. The phone shows the new visit screens only when it
--- reads "visit": true, so until this runs every phone keeps today's screens.
+-- Adds the record types 'visit', 'expenses', 'activity' and 'leave' to what a photo
+-- or voice note may be, and lets ai_bundle_status() say so. The phone shows the new
+-- screens only when it reads "visit": true and "more": true, so until this runs every
+-- phone keeps today's screens.
+--
+-- Also ai_bundle_credits_asked(): the phone calls it when somebody taps Photo or
+-- Speak and no entry is left. The admins of that company then get one message in
+-- the bell, once a month.
 --
 -- What a person may ADD in a visit is not decided here. An order, a payment, a
 -- deal and a quotation are saved by their own ways, with their own rights.
@@ -14,7 +19,7 @@
 --   1. Second FK between two tables? No.
 --   2. A column in an existing .select()? None.
 --   3. Trigger, policy or constraint on a table with writes? The check on
---      ai_bundle_usage.record_type gets one more allowed word.
+--      ai_bundle_usage.record_type gets four more allowed words.
 --   4. Can an existing row fail? No, the six old words stay allowed.
 --   5. A company without the bundle? Still off, the first test in reserve.
 --
@@ -26,9 +31,9 @@ SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE public.ai_bundle_usage DROP CONSTRAINT IF EXISTS ai_bundle_usage_record_type_check;
 ALTER TABLE public.ai_bundle_usage ADD CONSTRAINT ai_bundle_usage_record_type_check
-  CHECK (record_type IN ('customer','lead','order','quotation','expense','payment','visit'));
+  CHECK (record_type IN ('customer','lead','order','quotation','expense','payment','visit','expenses','activity','leave'));
 
--- As before, with 'visit': true for a company that has the bundle.
+-- As before, with 'visit' and 'more' true for a company that has the bundle.
 CREATE OR REPLACE FUNCTION public.ai_bundle_status()
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -54,12 +59,14 @@ BEGIN
   END IF;
 
   SELECT * INTO f FROM public.ai_bundle_figures(v_account, public.ai_bundle_month(now()));
-  RETURN jsonb_build_object('enabled', true, 'max_voice_seconds', v_seconds, 'visit', true)
+  RETURN jsonb_build_object('enabled', true, 'max_voice_seconds', v_seconds, 'visit', true, 'more', true)
       || public.ai_bundle_usage_json(f.used, f.entry_limit);
 END
 $$;
 
--- As before, with the type 'visit': a plan with field visits, and the right to check in.
+-- As before, with four more types. 'visit': a plan with field visits, and the right to
+-- check in. 'expenses': as one expense. 'activity' and 'leave' are in every plan; the
+-- right for leave is the one that opens the Leaves screen, everybody may apply there.
 CREATE OR REPLACE FUNCTION public.ai_bundle_reserve(
   p_account_id uuid, p_user_id uuid, p_request_id uuid, p_record_type text, p_kind text)
 RETURNS jsonb
@@ -80,7 +87,7 @@ DECLARE
   f record;
 BEGIN
   IF p_request_id IS NULL
-     OR p_record_type IS NULL OR p_record_type NOT IN ('customer','lead','order','quotation','expense','payment','visit')
+     OR p_record_type IS NULL OR p_record_type NOT IN ('customer','lead','order','quotation','expense','payment','visit','expenses','activity','leave')
      OR p_kind IS NULL OR p_kind NOT IN ('photo','voice') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'bad_request') || public.ai_bundle_usage_json(0, 0);
   END IF;
@@ -113,7 +120,10 @@ BEGIN
                    ('quotation', 'crm', 'quotation', 'create_quotations'),
                    ('expense',   'wfa', 'expense',   'create_expenses'),
                    ('payment',   'sfa', 'payment',   'create_payments'),
-                   ('visit',     'wfa', NULL,        'mobile_visit_checkin')) AS t(rec, line, module, perm)
+                   ('visit',     'wfa', NULL,        'mobile_visit_checkin'),
+                   ('expenses',  'wfa', 'expense',   'create_expenses'),
+                   ('activity',  NULL,  NULL,        'create_task'),
+                   ('leave',     NULL,  NULL,        'view_leaves')) AS t(rec, line, module, perm)
      WHERE t.rec = p_record_type;
 
     -- A module key that is absent (or not true/false) falls back the way
@@ -195,11 +205,59 @@ BEGIN
 END
 $$;
 
+-- Somebody wanted to use Photo or Speak and nothing is left. True when the admins were
+-- told now, false when there was no reason to or they know already. It takes nothing from
+-- the phone: whether the entries are finished is counted here.
+CREATE OR REPLACE FUNCTION public.ai_bundle_credits_asked()
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_account uuid;
+  v_me      uuid;
+  v_month   date := public.ai_bundle_month(now());
+  v_told    integer;
+  f record;
+BEGIN
+  SELECT b.account_id, p.id INTO v_account, v_me
+    FROM public.profiles p
+    JOIN public.accounts a ON a.id = p.account_id AND a.deleted_at IS NULL
+    JOIN public.ai_bundle_accounts b ON b.account_id = a.id
+   WHERE p.user_id = auth.uid()
+     AND coalesce(p.status, 'active') = 'active'
+     AND b.enabled
+     AND (b.ends_on IS NULL OR b.ends_on >= public.ai_bundle_day(now()))
+   LIMIT 1;
+  IF v_account IS NULL THEN RETURN false; END IF;
+
+  -- One at a time, so two phones cannot both send the message.
+  PERFORM 1 FROM public.ai_bundle_accounts WHERE account_id = v_account FOR UPDATE;
+  SELECT * INTO f FROM public.ai_bundle_figures(v_account, v_month);
+  IF f.used < f.entry_limit THEN RETURN false; END IF;
+
+  INSERT INTO public.notifications (account_id, recipient_user_id, category, title, body, data)
+  SELECT v_account, p.id, 'ai_credits', 'AI credits are finished',
+         'Somebody in your team wanted to use AI Photo or Speak, but the credits of this month are used. Buy more credits to use AI again.',
+         jsonb_build_object('month', v_month)
+    FROM public.profiles p
+   WHERE p.account_id = v_account AND p.id <> v_me
+     AND p.account_role IN ('owner', 'admin') AND coalesce(p.status, 'active') = 'active'
+     AND NOT EXISTS (SELECT 1 FROM public.notifications n
+                      WHERE n.recipient_user_id = p.id AND n.category = 'ai_credits'
+                        AND n.data ->> 'month' = v_month::text);
+  GET DIAGNOSTICS v_told = ROW_COUNT;
+  RETURN v_told > 0;
+END
+$$;
+
 -- CREATE OR REPLACE keeps who may call what. Said again, because a wrong answer here
 -- would let a phone reserve entries by itself.
 REVOKE ALL ON FUNCTION public.ai_bundle_status() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ai_bundle_reserve(uuid, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ai_bundle_credits_asked() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ai_bundle_status() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ai_bundle_credits_asked() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ai_bundle_reserve(uuid, uuid, uuid, text, text) TO service_role;
 
 COMMIT;

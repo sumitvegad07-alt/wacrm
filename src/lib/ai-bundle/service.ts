@@ -28,7 +28,7 @@ import { MediaError, openMedia, type Media } from './media';
 import { AI_ERROR_MESSAGES } from './messages';
 import { NO_LIMIT, type MatchClock } from './name-index';
 import { suggestProducts } from './pick';
-import { visitParts } from './prompts';
+import { cleanChoices, visitParts } from './prompts';
 import { readRecord, type AskClaude } from './reader';
 import { SpeechError, transcribeAll, type SpeechToText } from './speech';
 
@@ -62,6 +62,8 @@ const RequestSchema = z.object({
   capturedAt: z.string().optional().catch(undefined),
   media: z.object({ mimeType: z.string().max(100), base64: z.string() }),
   visit: z.object({ targetType: z.enum(['Customer', 'Lead']), parts: z.array(z.enum(AI_VISIT_PARTS)).max(20) }).optional(),
+  // Names of the company's own lists. A strange one is no reason to refuse the photo.
+  choices: z.array(z.string().max(500)).max(500).optional().catch(undefined),
 }).refine((r) => r.recordType !== 'visit' || r.visit !== undefined);
 
 /** The day "today" means: when it was made, if the phone's word for that is believable. */
@@ -181,7 +183,7 @@ async function work(
   // throw away what was read: the names are then simply not matched.
   const lookupsReady = withDeadline(deps.lookups(recordType), startedAt + BUDGET.lookups, deps.now).catch(() => failedLookups(recordType));
   const read = await readRecord(
-    { recordType, visit: request.visit, photo: media.kind === 'photo' ? media : null, transcript, allowStrong: reserved.allowStrong, deadline: startedAt + BUDGET.models, madeAt: madeAt(request.capturedAt, startedAt) },
+    { recordType, visit: request.visit, choices: cleanChoices(request.choices), photo: media.kind === 'photo' ? media : null, transcript, allowStrong: reserved.allowStrong, deadline: startedAt + BUDGET.models, madeAt: madeAt(request.capturedAt, startedAt) },
     deps.ask,
     deps.now,
   );
@@ -217,6 +219,7 @@ function heardNames(result: AiResult): AiResult {
   const check = <T>(field: AiField<T>): AiField<T> => ({ ...field, sure: false });
   if (result.recordType === 'customer') return { ...result, shopName: check(result.shopName), contactPerson: check(result.contactPerson) };
   if (result.recordType === 'lead') return { ...result, companyName: check(result.companyName), contactPerson: check(result.contactPerson) };
+  // The name behind an activity was compared with the list, and the words are the speaker's own.
   return result;
 }
 
@@ -270,10 +273,22 @@ export function toResult(record: CleanRecord, lists: Lookups, clock: MatchClock 
           : null,
         mood: v.mood,
         feedback: v.feedback,
-        followUp: { date: v.followUpDate, what: v.followUpWhat },
+        activities: v.activities,
         discountSaid: lines.length > 0 ? v.discount.value : null,
         extras: v.extras,
       };
     }
+    case 'expenses':
+      return {
+        recordType: 'expenses', extras: record.values.extras,
+        items: record.values.items.map((i) => ({ ...i, expenseType: matchExpenseType(lists.expenseTypes, i.expenseType) })),
+      };
+    case 'activity':
+      return {
+        recordType: 'activity', extras: record.values.extras,
+        items: record.values.items.map(({ party, partyPhone, ...rest }) => ({ ...rest, party: matchParty(lists.contacts, lists.leads, party, partyPhone, clock) })),
+      };
+    case 'leave':
+      return { recordType: 'leave', ...record.values };
   }
 }

@@ -1,11 +1,14 @@
 // Turns the model's text into safe values: right shape, right range, or null.
 // Whatever does not hold up is null or "please check", never a confident wrong value.
 
-import { AI_MOODS, type AiExtra, type AiField, type AiMood, type AiRecordType } from './contract';
+import { AI_LEAVE_PARTS, AI_MOODS, AI_PRIORITIES, type AiExtra, type AiField, type AiLeaveDay, type AiMood, type AiPriority, type AiRecordType } from './contract';
 import type { RawField, RawResults } from './schemas';
 
 export const MAX_LINES = 100;
 const MAX_EXTRAS = 10;
+export const MAX_ITEMS = 20;
+const MAX_LEAVE_DAYS = 62;
+const DAY_MS = 86_400_000;
 const OLD_EXPENSE_DAYS = 60;
 const FAR_PAYMENT_DAYS = 366;
 const MAX_AMOUNT = 9_999_999_999.99;
@@ -172,7 +175,7 @@ export function cleanReading(raw: RawField): AiField<number> {
 
 /** An end below the start is kept as it was read, because the person must see it, but
  *  then one of the two is wrong and neither is sure. */
-function cleanReadings(r: RawResults['expense']) {
+function cleanReadings(r: Pick<RawResults['expense'], 'odometerStart' | 'odometerEnd'>) {
   const odometerStart = cleanReading(r.odometerStart);
   const odometerEnd = cleanReading(r.odometerEnd);
   const wrong = odometerStart.value !== null && odometerEnd.value !== null && odometerEnd.value <= odometerStart.value;
@@ -196,7 +199,7 @@ function calendarDate(text: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
-export function cleanDate(raw: RawField, rule: 'expense' | 'payment' | 'followUp', today: string): AiField<string> {
+export function cleanDate(raw: RawField, rule: 'expense' | 'payment' | 'activity' | 'leave', today: string): AiField<string> {
   const { value, sure } = cleanText(raw, 40);
   const date = value === null ? null : calendarDate(value);
   if (!date) return nothing;
@@ -205,7 +208,7 @@ export function cleanDate(raw: RawField, rule: 'expense' | 'payment' | 'followUp
     if (age < 0) return nothing;
     return { value: date, sure: sure && age <= OLD_EXPENSE_DAYS };
   }
-  if (rule === 'followUp' && age > 0) return nothing;
+  if (rule === 'activity' && age > 0) return nothing;
   return { value: date, sure: sure && Math.abs(age) <= FAR_PAYMENT_DAYS };
 }
 
@@ -276,9 +279,80 @@ function cleanCreate(raw: RawField): 'deal' | 'quotation' | null {
   return word === 'deal' || word === 'quotation' ? word : null;
 }
 
-const visit = (r: RawResults['visit'], today: string) => {
-  const { lines, notes, extras } = order({ lines: r.lines, notes: r.notes, extras: r.extras, party: nothing, partyPhone: nothing });
+/** "16:00", "4:30 pm", "9". Without am or pm the model was asked for 24 hours. */
+export function cleanTime(raw: RawField): AiField<string> {
+  const { value, sure } = cleanText(raw, 20);
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*(am|pm)?$/i.exec(asciiDigits(value ?? '').trim());
+  if (!m) return nothing;
+  const half = m[3]?.toLowerCase();
+  let hour = Number(m[1]);
+  const minute = Number(m[2] ?? 0);
+  if (minute > 59 || hour > 23 || (half && (hour < 1 || hour > 12))) return nothing;
+  if (half) hour = (hour % 12) + (half === 'pm' ? 12 : 0);
+  return { value: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, sure };
+}
+
+/** Only a name that was offered, whatever the model says. */
+export function oneOf(raw: RawField, choices: readonly string[]): AiField<string> {
+  const { value, sure } = cleanText(raw, 100);
+  const found = choices.find((c) => c.toLowerCase() === value?.toLowerCase());
+  return found ? { value: found, sure } : nothing;
+}
+
+const cleanActivity = (r: RawResults['visit']['activities'][number], today: string, choices: readonly string[]) => ({
+  type: oneOf(r.type, choices),
+  what: cleanText(r.what, 500),
+  date: cleanDate(r.date, 'activity', today),
+  time: cleanTime(r.time),
+  priority: oneOf(r.priority, AI_PRIORITIES).value as AiPriority | null,
+  person: cleanText(r.person, 100).value,
+});
+
+/** A day, a time or a type alone is an activity too: "visit him on Monday" has little more. */
+const isActivity = (a: ReturnType<typeof cleanActivity>) => a.what.value !== null || a.date.value !== null || a.type.sure;
+
+/** The first MAX_ITEMS of a list. More than that is told, never dropped in silence. */
+function firstItems<T>(items: T[], extras: AiExtra[]): { items: T[]; extras: AiExtra[] } {
+  if (items.length <= MAX_ITEMS) return { items, extras };
+  return { items: items.slice(0, MAX_ITEMS), extras: [{ label: 'Not read', value: `Only the first ${MAX_ITEMS} were read` }, ...extras].slice(0, MAX_EXTRAS) };
+}
+
+const expenseItem = (r: Omit<RawResults['expense'], 'extras'>, today: string) => ({
+  expenseType: cleanText(r.expenseType, 80),
+  amount: cleanAmount(r.amount),
+  ...cleanReadings(r),
+  date: cleanDate(r.date, 'expense', today),
+  remarks: cleanText(r.remarks, 300),
+});
+
+const plusDays = (day: string, days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** Every day once. Days that were told twice take the later word and are for the person to look at. */
+function leaveDays(spans: RawResults['leave']['spans'], today: string): { days: AiLeaveDay[]; more: boolean } {
+  const days = new Map<string, AiLeaveDay>();
+  let more = false;
+  for (const span of spans) {
+    const first = cleanDate(span.from, 'leave', today);
+    const last = cleanDate(span.to, 'leave', today);
+    const from = first.value ?? last.value;
+    const to = last.value ?? first.value;
+    if (!from || !to) continue;
+    const back = to < from;
+    const part = oneOf(span.part, AI_LEAVE_PARTS);
+    const sure = first.sure && last.sure && !back && (part.value === null || part.sure);
+    const [a, b] = back ? [to, from] : [from, to];
+    for (let day = a; day <= b; day = plusDays(day, 1)) {
+      if (!days.has(day) && days.size >= MAX_LEAVE_DAYS) { more = true; break; }
+      days.set(day, { date: day, part: (part.value ?? 'full') as AiLeaveDay['part'], sure: sure && !days.has(day) });
+    }
+  }
+  return { days: [...days.values()].sort((x, y) => (x.date < y.date ? -1 : 1)), more };
+}
+
+const visit = (r: RawResults['visit'], today: string, choices: readonly string[]) => {
+  const { lines, notes, extras: more } = order({ lines: r.lines, notes: r.notes, extras: r.extras, party: nothing, partyPhone: nothing });
   const { date, reference } = dateAndReference({ date: r.paymentDate, reference: r.paymentReference, paymentType: r.paymentType }, today);
+  const { items: activities, extras } = firstItems(r.activities.map((a) => cleanActivity(a, today, choices)).filter(isActivity), more);
   return {
     lines,
     notes,
@@ -291,8 +365,7 @@ const visit = (r: RawResults['visit'], today: string) => {
     paymentNotes: cleanText(r.paymentNotes, 300),
     mood: cleanMood(r.mood),
     feedback: cleanText(r.feedback, 1000),
-    followUpDate: cleanDate(r.followUpDate, 'followUp', today),
-    followUpWhat: cleanText(r.followUpWhat, 200),
+    activities,
     extras,
   };
 };
@@ -324,11 +397,7 @@ const CLEANERS = {
   order,
   quotation: order,
   expense: (r: RawResults['expense'], today: string) => ({
-    expenseType: cleanText(r.expenseType, 80),
-    amount: cleanAmount(r.amount),
-    ...cleanReadings(r),
-    date: cleanDate(r.date, 'expense', today),
-    remarks: cleanText(r.remarks, 300),
+    ...expenseItem(r, today),
     extras: cleanExtras(r.extras),
   }),
   payment: (r: RawResults['payment'], today: string) => ({
@@ -341,14 +410,32 @@ const CLEANERS = {
     extras: cleanExtras(r.extras),
   }),
   visit,
+  expenses: (r: RawResults['expenses'], today: string) => {
+    const items = r.items.map((i) => expenseItem(i, today))
+      .filter((i) => [i.expenseType, i.amount, i.odometerStart, i.odometerEnd].some((x) => x.value !== null));
+    return firstItems(items, cleanExtras(r.extras));
+  },
+  activity: (r: RawResults['activity'], today: string, choices: readonly string[]) => {
+    const items = r.items.map((i) => ({ ...cleanActivity(i, today, choices), party: cleanText(i.party, 150), partyPhone: cleanPhone(i.partyPhone) }))
+      .filter((i) => isActivity(i) || i.party.value !== null);
+    return firstItems(items, cleanExtras(r.extras));
+  },
+  leave: (r: RawResults['leave'], today: string, choices: readonly string[]) => {
+    const { days, more } = leaveDays(r.spans, today);
+    const extras = cleanExtras(r.extras);
+    return {
+      leaveType: oneOf(r.leaveType, choices), days, reason: cleanText(r.reason, 500),
+      extras: more ? [{ label: 'Not read', value: `Only ${MAX_LEAVE_DAYS} days were read` }, ...extras].slice(0, MAX_EXTRAS) : extras,
+    };
+  },
 };
 
 export type CleanResults = { [T in AiRecordType]: ReturnType<(typeof CLEANERS)[T]> };
 /** The cleaned values with their record type, so the type can be told apart later. */
 export type CleanRecord = { [T in AiRecordType]: { recordType: T; values: CleanResults[T] } }[AiRecordType];
 
-export function cleanRecord<T extends AiRecordType>(recordType: T, raw: RawResults[T], today: string): CleanRecord {
+export function cleanRecord<T extends AiRecordType>(recordType: T, raw: RawResults[T], today: string, choices: readonly string[] = []): CleanRecord {
   // One table lookup per type; TypeScript cannot follow that T picks a matching pair.
-  const clean = CLEANERS[recordType] as unknown as (r: RawResults[T], today: string) => CleanResults[T];
-  return { recordType, values: clean(raw, today) } as unknown as CleanRecord;
+  const clean = CLEANERS[recordType] as unknown as (r: RawResults[T], today: string, choices: readonly string[]) => CleanResults[T];
+  return { recordType, values: clean(raw, today, choices) } as unknown as CleanRecord;
 }
