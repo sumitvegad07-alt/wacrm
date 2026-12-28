@@ -11,12 +11,12 @@
 // and the ordinary save path (rights, prices, schemes, validation) is unchanged.
 // ============================================================
 
-export const AI_CONTRACT_VERSION = 2;
+export const AI_CONTRACT_VERSION = 3;
 
 export const AI_EXTRACT_PATH = '/api/ai/extract';
 export const AI_STATUS_PATH = '/api/ai/status';
 
-export const AI_RECORD_TYPES = ['customer', 'lead', 'order', 'quotation', 'expense', 'payment'] as const;
+export const AI_RECORD_TYPES = ['customer', 'lead', 'order', 'quotation', 'expense', 'payment', 'visit'] as const;
 export type AiRecordType = (typeof AI_RECORD_TYPES)[number];
 
 export const AI_KINDS = ['photo', 'voice'] as const;
@@ -36,6 +36,22 @@ export const AI_MAX_MEDIA_BYTES = 3_000_000;
 /** The phone shrinks a photo so its longer side is at most this. */
 export const AI_PHOTO_LONG_EDGE = 2000;
 
+/** The parts of a visit that depend on the plan, the module and the person's rights.
+ *  Feedback and the follow-up are always read. */
+export const AI_VISIT_PARTS = ['order', 'payment', 'deal', 'quotation'] as const;
+export type AiVisitPart = (typeof AI_VISIT_PARTS)[number];
+
+export interface AiVisitInfo {
+  targetType: 'Customer' | 'Lead';
+  /** What this person may add here. Order and payment are for a customer, deal and
+   *  quotation for a lead; anything else is ignored. */
+  parts: AiVisitPart[];
+}
+
+/** The words of the check-out form. */
+export const AI_MOODS = ['Excellent', 'Good', 'Average', 'Poor'] as const;
+export type AiMood = (typeof AI_MOODS)[number];
+
 export interface AiExtractRequest {
   /** Made on the phone, one per photo or recording. Re-sending the same id after a
    *  lost connection is the same entry and is never counted twice. */
@@ -47,6 +63,8 @@ export interface AiExtractRequest {
    *  the phone for days without internet, and "today" in it means that day. The server
    *  uses its own clock when this is missing, in the future or older than 8 days. */
   capturedAt?: string;
+  /** Needed for recordType 'visit', ignored for the others. */
+  visit?: AiVisitInfo;
   media: { mimeType: string; base64: string };
 }
 
@@ -172,13 +190,41 @@ export interface AiPaymentResult {
   extras: AiExtra[];
 }
 
+/** One visit, told once. The shop is known already, so there is no party in it. */
+export interface AiVisitResult {
+  recordType: 'visit';
+  /** The products of the order, or what a lead wants. Empty without the right for it. */
+  lines: AiLine[];
+  /** Delivery and other wishes about the products. */
+  notes: AiField<string>;
+  /** For a lead: what the person said to create, if it is allowed. */
+  create: 'deal' | 'quotation' | null;
+  /** Null when no payment was told, or when this person may not collect one. */
+  payment: {
+    amount: AiField<number>;
+    paymentType: AiMatch;
+    /** YYYY-MM-DD, only when a day was said or written. */
+    date: AiField<string>;
+    reference: AiField<string>;
+    notes: AiField<string>;
+  } | null;
+  mood: AiField<AiMood>;
+  feedback: AiField<string>;
+  /** The date is YYYY-MM-DD, today or later. */
+  followUp: { date: AiField<string>; what: AiField<string> };
+  /** The words about a discount. The server never works it into a price. */
+  discountSaid: string | null;
+  extras: AiExtra[];
+}
+
 export type AiResult =
   | AiCustomerResult
   | AiLeadResult
   | AiOrderResult
   | AiQuotationResult
   | AiExpenseResult
-  | AiPaymentResult;
+  | AiPaymentResult
+  | AiVisitResult;
 
 export interface AiUsage {
   used: number;
@@ -194,6 +240,9 @@ export interface AiStatus {
   photo: boolean;
   voice: boolean;
   maxVoiceSeconds: number;
+  /** The server AND the database can take recordType 'visit'. Missing from a version 1
+   *  or 2 server: then the phone keeps the visit screens without it. */
+  visit?: boolean;
   usage: AiUsage;
 }
 

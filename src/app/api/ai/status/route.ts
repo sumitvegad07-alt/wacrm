@@ -16,12 +16,12 @@ export async function GET(): Promise<Response> {
   try {
     const photo = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
     const voice = photo && Boolean(process.env.SARVAM_API_KEY?.trim());
-    const answer = (s: Pick<AiStatus, 'enabled' | 'maxVoiceSeconds' | 'usage'>) => send({ ok: true, status: { ...s, photo, voice } });
+    const answer = (s: Pick<AiStatus, 'enabled' | 'maxVoiceSeconds' | 'visit' | 'usage'>) => send({ ok: true, status: { ...s, photo, voice } });
 
     const caller = await withDeadline(identifyCaller(), startedAt + BUDGET.prepare);
     if (!caller.ok) {
       // A locked company or a person who may not work here: the bundle is simply off.
-      return caller.code === 'unauthorized' ? sendError('unauthorized') : answer({ enabled: false, maxVoiceSeconds: 0, usage: noUsage() });
+      return caller.code === 'unauthorized' ? sendError('unauthorized') : answer({ enabled: false, maxVoiceSeconds: 0, visit: false, usage: noUsage() });
     }
     return answer(await withDeadline(status(caller.client), startedAt + BUDGET.reserve));
   } catch {

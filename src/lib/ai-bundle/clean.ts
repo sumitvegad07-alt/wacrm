@@ -1,7 +1,7 @@
 // Turns the model's text into safe values: right shape, right range, or null.
 // Whatever does not hold up is null or "please check", never a confident wrong value.
 
-import type { AiExtra, AiField, AiRecordType } from './contract';
+import { AI_MOODS, type AiExtra, type AiField, type AiMood, type AiRecordType } from './contract';
 import type { RawField, RawResults } from './schemas';
 
 export const MAX_LINES = 100;
@@ -196,7 +196,7 @@ function calendarDate(text: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
-export function cleanDate(raw: RawField, rule: 'expense' | 'payment', today: string): AiField<string> {
+export function cleanDate(raw: RawField, rule: 'expense' | 'payment' | 'followUp', today: string): AiField<string> {
   const { value, sure } = cleanText(raw, 40);
   const date = value === null ? null : calendarDate(value);
   if (!date) return nothing;
@@ -205,12 +205,13 @@ export function cleanDate(raw: RawField, rule: 'expense' | 'payment', today: str
     if (age < 0) return nothing;
     return { value: date, sure: sure && age <= OLD_EXPENSE_DAYS };
   }
+  if (rule === 'followUp' && age > 0) return nothing;
   return { value: date, sure: sure && Math.abs(age) <= FAR_PAYMENT_DAYS };
 }
 
 /** The model sometimes gives the date boxes of a cheque as its number. An Indian cheque
  *  number has six digits, so anything else on a cheque is for the person to look at. */
-function dateAndReference(r: RawResults['payment'], today: string): { date: AiField<string>; reference: AiField<string> } {
+function dateAndReference(r: Pick<RawResults['payment'], 'date' | 'reference' | 'paymentType'>, today: string): { date: AiField<string>; reference: AiField<string> } {
   const date = cleanDate(r.date, 'payment', today);
   const reference = cleanText(r.reference, 60);
   if (reference.value === null || !/che(que|ck)/i.test(r.paymentType.value ?? '')) return { date, reference };
@@ -264,6 +265,38 @@ const order = (r: RawResults['order']) => {
   };
 };
 
+function cleanMood(raw: RawField): AiField<AiMood> {
+  const { value, sure } = cleanText(raw, 40);
+  const mood = AI_MOODS.find((m) => m.toLowerCase() === value?.toLowerCase());
+  return mood ? { value: mood, sure } : nothing;
+}
+
+function cleanCreate(raw: RawField): 'deal' | 'quotation' | null {
+  const word = (raw.value ?? '').trim().toLowerCase();
+  return word === 'deal' || word === 'quotation' ? word : null;
+}
+
+const visit = (r: RawResults['visit'], today: string) => {
+  const { lines, notes, extras } = order({ lines: r.lines, notes: r.notes, extras: r.extras, party: nothing, partyPhone: nothing });
+  const { date, reference } = dateAndReference({ date: r.paymentDate, reference: r.paymentReference, paymentType: r.paymentType }, today);
+  return {
+    lines,
+    notes,
+    create: cleanCreate(r.create),
+    discount: cleanText(r.discount, 120),
+    paymentAmount: cleanAmount(r.paymentAmount),
+    paymentType: cleanText(r.paymentType, 80),
+    paymentDate: date,
+    paymentReference: reference,
+    paymentNotes: cleanText(r.paymentNotes, 300),
+    mood: cleanMood(r.mood),
+    feedback: cleanText(r.feedback, 1000),
+    followUpDate: cleanDate(r.followUpDate, 'followUp', today),
+    followUpWhat: cleanText(r.followUpWhat, 200),
+    extras,
+  };
+};
+
 const CLEANERS = {
   customer: (r: RawResults['customer']) => ({
     shopName: cleanText(r.shopName, 150),
@@ -307,6 +340,7 @@ const CLEANERS = {
     notes: cleanText(r.notes, 300),
     extras: cleanExtras(r.extras),
   }),
+  visit,
 };
 
 export type CleanResults = { [T in AiRecordType]: ReturnType<(typeof CLEANERS)[T]> };

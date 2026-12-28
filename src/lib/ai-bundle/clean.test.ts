@@ -104,7 +104,7 @@ it('an order keeps at most 100 lines and drops empty ones', () => {
   const line = (p: string | null, q: string | null) => ({ product: f(p), quantity: f(q), unit: f('box') });
   const raw = { party: f(' '), partyPhone: f(null), notes: f(null), extras: [{ label: 'GST', value: '24ABC' }, { label: '', value: 'x' }], lines: [line(null, null), line(null, '5'), ...Array.from({ length: 150 }, () => line('Soap', '1'))] };
   const { values } = cleanRecord('order', raw, TODAY);
-  if (!('lines' in values)) throw new Error('not an order');
+  if (!('party' in values) || !('lines' in values)) throw new Error('not an order');
   expect(values.lines).toHaveLength(100);
   expect(values.lines[0]).toEqual({ product: none, quantity: { value: 5, sure: true }, unit: { value: 'box', sure: true } });
   expect(values.party).toEqual(none);

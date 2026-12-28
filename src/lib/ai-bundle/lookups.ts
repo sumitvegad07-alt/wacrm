@@ -42,6 +42,7 @@ const NEEDED: Record<AiRecordType, ListName[]> = {
   quotation: ['contacts', 'leads', 'products'],
   expense: ['expenseTypes'],
   payment: ['contacts', 'paymentTypes'],
+  visit: ['products', 'paymentTypes'],
 };
 
 const text = (value: string | null) => value?.trim() || null;

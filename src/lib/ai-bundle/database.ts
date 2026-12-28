@@ -93,8 +93,8 @@ export async function finish(client: SupabaseClient, entry: Entry, f: FinishInpu
   return usageOf(row);
 }
 
-export async function status(client: SupabaseClient): Promise<{ enabled: boolean; maxVoiceSeconds: number; usage: AiUsage }> {
+export async function status(client: SupabaseClient): Promise<{ enabled: boolean; maxVoiceSeconds: number; visit: boolean; usage: AiUsage }> {
   const row = await call(client, 'ai_bundle_status');
-  if (!row) return { enabled: false, maxVoiceSeconds: 0, usage: noUsage() };
-  return { enabled: row.enabled === true, maxVoiceSeconds: int(row.max_voice_seconds), usage: usageOf(row) };
+  if (!row) return { enabled: false, maxVoiceSeconds: 0, visit: false, usage: noUsage() };
+  return { enabled: row.enabled === true, maxVoiceSeconds: int(row.max_voice_seconds), visit: row.visit === true, usage: usageOf(row) };
 }

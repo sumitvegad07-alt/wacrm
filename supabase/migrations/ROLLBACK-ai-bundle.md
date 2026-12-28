@@ -12,6 +12,11 @@ update public.ai_bundle_accounts set enabled = false, updated_at = now() where e
 
 Nothing is lost. A photo being read at that moment still finishes. The next one is refused.
 
+## Only the visit part
+
+Undoes `20261228120000_ai_bundle_visit.sql`: run `20261227180000_ai_bundle.sql` again. The phones then
+go back to the visit screens without speaking. Entries that were made stay, and so does the wider check.
+
 ## The full rollback
 
 It touches no existing table, so no other screen is affected. **What you lose:** which companies had

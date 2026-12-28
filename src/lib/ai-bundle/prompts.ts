@@ -1,4 +1,4 @@
-import type { AiKind, AiRecordType } from './contract';
+import type { AiKind, AiRecordType, AiVisitInfo, AiVisitPart } from './contract';
 
 const SHARED = `You read one photo or one voice note from a field salesperson in India and fill in the fields of a form. A person checks your answer before anything is saved.
 
@@ -25,7 +25,7 @@ const PLACE = `- city, state and pincode are often said or written inside the ad
 
 const PARTY = `- partyPhone: the phone number of that same party, not of anyone else.`;
 
-const BY_TYPE: Record<AiRecordType, string> = {
+const BY_TYPE: Record<Exclude<AiRecordType, 'visit'>, string> = {
   customer: `The form is a new customer, usually a shop board or a GST certificate.
 - shopName: the name of the shop or business. On a GST certificate use the trade name; if there is none, the legal name.
 - contactPerson: the owner or the person to talk to.
@@ -61,8 +61,43 @@ ${PARTY}
 - notes: anything else useful, for example the bank's name. Null when there is nothing to add.`,
 };
 
-export function systemPrompt(recordType: AiRecordType): string {
-  return `${SHARED}\n\n${BY_TYPE[recordType]}`;
+/** Order and payment belong to a customer, deal and quotation to a lead. */
+export function visitParts(visit: AiVisitInfo): Record<AiVisitPart, boolean> {
+  const may = (part: AiVisitPart, targetType: AiVisitInfo['targetType']) => visit.targetType === targetType && visit.parts.includes(part);
+  return { order: may('order', 'Customer'), payment: may('payment', 'Customer'), deal: may('deal', 'Lead'), quotation: may('quotation', 'Lead') };
+}
+
+function visitPrompt(visit: AiVisitInfo): string {
+  const may = visitParts(visit);
+  const products = may.order || may.deal || may.quotation;
+  const creates = [may.deal && 'deal', may.quotation && 'quotation'].filter(Boolean);
+  const who = visit.targetType === 'Lead' ? 'a possible new customer' : 'a customer';
+  const all = [
+    `The form is one whole visit of the salesperson to ${who}, told in one go. Most visits have only some of the parts below: whatever was not told is null, or an empty list. The name of the place that is visited is known already and goes nowhere. Leave out a sentence that is not about one of these. Also leave out what the salesperson does in the app: checking in or out, taking a photo, saving the location of the shop.`,
+    products
+      ? `${ITEMS.replace(/\n- Never give a price.*$/, '')}
+- Goods the shop only has in stock, returned, complained about or did not want are not lines: they belong in feedback.
+- A price, rate or total of the goods goes nowhere.
+- discount: the words about a discount for these goods, for example "5 percent discount". It changes nothing in the lines.`
+      : '- lines is an empty list, and notes and discount are null. When goods were asked for, say so in feedback.',
+    creates.length > 0
+      ? `- create: ${creates.map((c) => `"${c}"`).join(' or ')}, only when the speaker says to make one. Otherwise null.`
+      : '- create is null.',
+    may.payment
+      ? `- paymentAmount: the money this customer paid now, digits only. Never the value of the goods, and never money that is still to come or only promised: that belongs in feedback.
+- paymentType: how it was paid, for example "cash", "cheque", "UPI". paymentDate: the date on the cheque, or the day of the payment when one is said. Otherwise null.
+- paymentReference: the cheque number, UPI reference or UTR. paymentNotes: anything else about the payment, for example the bank's name.`
+      : '- paymentAmount, paymentType, paymentDate, paymentReference and paymentNotes are null. When money was talked about, say so in feedback.',
+    `- mood: how the visit went, exactly one of "Excellent", "Good", "Average", "Poor". Set sure to true only when the speaker says how it went. When it only follows from what happened, give your best word with sure false. When nothing points to it, it is null.
+- feedback: what the shop said or what happened, in short, simple English sentences, without the goods and the payment that are in their own fields. Translate it when it was said in Hindi or Gujarati. Add nothing of your own.
+- followUpDate: the day of the next visit, call or promise, always today or later. "Kal" and "parso" are in the future here, and a weekday is the next one after today. Null when no day was said.
+- followUpWhat: what is to be done then, in a few simple English words, for example "Visit again" or "Bring the new rate list". Null when nothing is to be done.`,
+  ];
+  return all.join('\n');
+}
+
+export function systemPrompt(recordType: AiRecordType, visit: AiVisitInfo = { targetType: 'Customer', parts: [] }): string {
+  return `${SHARED}\n\n${recordType === 'visit' ? visitPrompt(visit) : BY_TYPE[recordType]}`;
 }
 
 /** Today in India, YYYY-MM-DD. */

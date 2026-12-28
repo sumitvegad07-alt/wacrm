@@ -49,7 +49,24 @@ const payment = z.object({
   extras,
 });
 
-export const RAW_SCHEMAS = { customer, lead, order, quotation: order, expense, payment } as const satisfies Record<AiRecordType, z.ZodType>;
+const visit = z.object({
+  lines,
+  notes: field,
+  create: field,
+  discount: field,
+  paymentAmount: field,
+  paymentType: field,
+  paymentDate: field,
+  paymentReference: field,
+  paymentNotes: field,
+  mood: field,
+  feedback: field,
+  followUpDate: field,
+  followUpWhat: field,
+  extras,
+});
+
+export const RAW_SCHEMAS = { customer, lead, order, quotation: order, expense, payment, visit } as const satisfies Record<AiRecordType, z.ZodType>;
 
 /** The answer to "which product of the list is meant", see pick.ts. */
 const products = z.object({ lines: z.array(z.object({ line: z.number().int(), choice: z.number().int().nullable() })) });

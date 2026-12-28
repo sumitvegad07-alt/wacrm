@@ -8,6 +8,7 @@ import {
   AI_KINDS,
   AI_LANGUAGES,
   AI_RECORD_TYPES,
+  AI_VISIT_PARTS,
   type AiErrorCode,
   type AiErrorResponse,
   type AiExtractRequest,
@@ -16,6 +17,7 @@ import {
   type AiPartyMatch,
   type AiResult,
   type AiUsage,
+  type AiVisitInfo,
 } from './contract';
 import type { CleanRecord } from './clean';
 import type { FinishInput, Reservation } from './database';
@@ -26,6 +28,7 @@ import { MediaError, openMedia, type Media } from './media';
 import { AI_ERROR_MESSAGES } from './messages';
 import { NO_LIMIT, type MatchClock } from './name-index';
 import { suggestProducts } from './pick';
+import { visitParts } from './prompts';
 import { readRecord, type AskClaude } from './reader';
 import { SpeechError, transcribeAll, type SpeechToText } from './speech';
 
@@ -58,7 +61,8 @@ const RequestSchema = z.object({
   // Any text: a wrong time is no reason to refuse the photo.
   capturedAt: z.string().optional().catch(undefined),
   media: z.object({ mimeType: z.string().max(100), base64: z.string() }),
-});
+  visit: z.object({ targetType: z.enum(['Customer', 'Lead']), parts: z.array(z.enum(AI_VISIT_PARTS)).max(20) }).optional(),
+}).refine((r) => r.recordType !== 'visit' || r.visit !== undefined);
 
 /** The day "today" means: when it was made, if the phone's word for that is believable. */
 function madeAt(capturedAt: string | undefined, now: number): Date {
@@ -177,7 +181,7 @@ async function work(
   // throw away what was read: the names are then simply not matched.
   const lookupsReady = withDeadline(deps.lookups(recordType), startedAt + BUDGET.lookups, deps.now).catch(() => failedLookups(recordType));
   const read = await readRecord(
-    { recordType, photo: media.kind === 'photo' ? media : null, transcript, allowStrong: reserved.allowStrong, deadline: startedAt + BUDGET.models, madeAt: madeAt(request.capturedAt, startedAt) },
+    { recordType, visit: request.visit, photo: media.kind === 'photo' ? media : null, transcript, allowStrong: reserved.allowStrong, deadline: startedAt + BUDGET.models, madeAt: madeAt(request.capturedAt, startedAt) },
     deps.ask,
     deps.now,
   );
@@ -192,11 +196,12 @@ async function work(
   if (lookups.failed.length > 0) deps.log(request.requestId, 'lookup_failed');
   // An order without products is only loose text. Without the customers there is one
   // name to pick by hand, and an expense or a payment still has its amount and date.
-  if (lookups.failed.includes('products')) throw new Stop('ai_unavailable');
+  // A visit without products needs no product list.
+  if (lookups.failed.includes('products') && !(read.record.recordType === 'visit' && visitLines(read.record, request.visit).length === 0)) throw new Stop('ai_unavailable');
 
   const matchUntil = Math.min(deps.now() + MAX_MATCH_MS, startedAt + BUDGET.match);
-  const result = toResult(read.record, lookups, { late: () => deps.now() >= matchUntil });
-  if (result.recordType === 'order' || result.recordType === 'quotation') {
+  const result = toResult(read.record, lookups, { late: () => deps.now() >= matchUntil }, request.visit);
+  if (result.recordType === 'order' || result.recordType === 'quotation' || result.recordType === 'visit') {
     const picked = await suggestProducts(result.lines, deps.ask, startedAt + BUDGET.match, deps.now);
     result.lines = picked.lines;
     spent.inputTokens += picked.inputTokens;
@@ -215,7 +220,14 @@ function heardNames(result: AiResult): AiResult {
   return result;
 }
 
-export function toResult(record: CleanRecord, lists: Lookups, clock: MatchClock = NO_LIMIT): AiResult {
+/** Whatever the model says, only the parts this person may use come back. */
+function visitLines(record: Extract<CleanRecord, { recordType: 'visit' }>, visit: AiVisitInfo = NO_PARTS) {
+  const may = visitParts(visit);
+  return may.order || may.deal || may.quotation ? record.values.lines : [];
+}
+const NO_PARTS: AiVisitInfo = { targetType: 'Customer', parts: [] };
+
+export function toResult(record: CleanRecord, lists: Lookups, clock: MatchClock = NO_LIMIT, visit: AiVisitInfo = NO_PARTS): AiResult {
   switch (record.recordType) {
     case 'customer':
       return { recordType: 'customer', ...record.values };
@@ -241,6 +253,27 @@ export function toResult(record: CleanRecord, lists: Lookups, clock: MatchClock 
       const { party, partyPhone, paymentType, ...rest } = record.values;
       const match: AiPartyMatch = matchParty(lists.contacts, lists.leads, party, partyPhone, clock);
       return { recordType: 'payment', ...rest, party: match, paymentType: matchPaymentType(lists.paymentTypes, paymentType) };
+    }
+    case 'visit': {
+      const v = record.values;
+      const may = visitParts(visit);
+      const lines = visitLines(record, visit);
+      const product = productMatcher(lists.products, clock);
+      const paid = may.payment && [v.paymentAmount, v.paymentType, v.paymentReference].some((x) => x.value !== null);
+      return {
+        recordType: 'visit',
+        lines: lines.map((l) => ({ product: product(l.product), quantity: l.quantity, unit: l.unit })),
+        notes: lines.length > 0 ? v.notes : { value: null, sure: false },
+        create: v.create && may[v.create] ? v.create : null,
+        payment: paid
+          ? { amount: v.paymentAmount, paymentType: matchPaymentType(lists.paymentTypes, v.paymentType), date: v.paymentDate, reference: v.paymentReference, notes: v.paymentNotes }
+          : null,
+        mood: v.mood,
+        feedback: v.feedback,
+        followUp: { date: v.followUpDate, what: v.followUpWhat },
+        discountSaid: lines.length > 0 ? v.discount.value : null,
+        extras: v.extras,
+      };
     }
   }
 }

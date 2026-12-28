@@ -215,6 +215,8 @@ DO $$ DECLARE f regprocedure; BEGIN
 END $$;
 SELECT count(*) AS usage_before FROM public.ai_bundle_usage \gset
 \ir ../migrations/20261227180000_ai_bundle.sql
+\ir ../migrations/20261228120000_ai_bundle_visit.sql
+\ir ../migrations/20261228120000_ai_bundle_visit.sql
 
 SELECT qa('AI12 the migration runs twice and loses nothing',
   (SELECT count(*) FROM public.ai_bundle_usage) = :usage_before AND :usage_before > 0
@@ -303,6 +305,25 @@ SELECT qa('AI28 an unknown type, unknown kind or missing id is bad_request',
   got = ARRAY['bad_request','bad_request','bad_request'], got::text)
   FROM (SELECT ARRAY[pg_temp.code(:C, :ADM, 180, 'invoice'), pg_temp.code(:C, :ADM, 181, 'customer', 'video'),
                      public.ai_bundle_reserve(:C, :ADM, NULL, 'customer', 'photo')->>'code'] AS got) x;
+
+-- ── C2: a whole visit in one voice note ──────────────────────
+DELETE FROM public.ai_bundle_usage WHERE account_id = :C;
+SELECT qa('AI29a a visit needs the right to check in, not the rights of its parts',
+  pg_temp.code(:C, :U1, 190, 'visit') = 'no_right', pg_temp.code(:C, :U1, 190, 'visit'));
+UPDATE public.employee_roles SET permissions = '{"mobile_visit_checkin":true}' WHERE id = :ROLE_ONE;
+SELECT qa('AI29b with the right to check in and nothing else, a visit is allowed',
+  pg_temp.code(:C, :U2, 191, 'visit') = 'ok' AND pg_temp.code(:C, :U2, 192, 'order') = 'no_right', '');
+UPDATE public.accounts SET subscription_plan = 'CRM' WHERE id = :C;
+SELECT qa('AI29c plan CRM has no field visits, even for an admin',
+  pg_temp.code(:C, :ADM, 193, 'visit') = 'no_right', '');
+UPDATE public.accounts SET subscription_plan = 'WFA' WHERE id = :C;
+SELECT qa('AI29d plan WFA has them', pg_temp.code(:C, :U2, 194, 'visit', 'voice') = 'ok', '');
+UPDATE public.accounts SET subscription_plan = 'CRM_SFA' WHERE id = :C;
+UPDATE public.employee_roles SET permissions = '{"create_contacts":true}' WHERE id = :ROLE_ONE;
+SELECT qa('AI29e a visit is counted once, like every other entry',
+  (SELECT count(*) = 2 AND bool_and(record_type = 'visit') FROM public.ai_bundle_usage WHERE account_id = :C), '');
+SELECT qa('AI29f status tells the phone that a whole visit can be read, only where the bundle is on',
+  pg_temp.st(:ADM)->>'visit' = 'true' AND coalesce(pg_temp.st(:DADM)->>'visit', 'false') = 'false', '');
 
 -- ── D: who the person is ─────────────────────────────────────
 SELECT pg_temp.fresh(5);

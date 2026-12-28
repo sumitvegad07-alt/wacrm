@@ -3,7 +3,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import type { AiField, AiRecordType } from './contract';
+import type { AiField, AiRecordType, AiVisitInfo } from './contract';
 import { cleanRecord, type CleanRecord } from './clean';
 import { DeadlineError, MIN_MODEL_MS, withDeadline } from './deadline';
 import type { Photo } from './media';
@@ -86,6 +86,8 @@ export type ReadResult = ReadSpend &
 
 export interface ReadInput {
   recordType: AiRecordType;
+  /** Set for a visit: which parts to read. */
+  visit?: AiVisitInfo;
   photo: Photo | null;
   transcript: string | null;
   allowStrong: boolean;
@@ -97,7 +99,7 @@ export interface ReadInput {
 
 export async function readRecord(input: ReadInput, ask: AskClaude, now: () => number = Date.now, models = modelIds()): Promise<ReadResult> {
   const { recordType, photo, transcript } = input;
-  const system = systemPrompt(recordType);
+  const system = systemPrompt(recordType, input.visit);
   const text = userPrompt(photo ? 'photo' : 'voice', transcript, input.madeAt);
   const spend: ReadSpend = { model: null, strong: false, inputTokens: 0, outputTokens: 0, costPaise: 0 };
   let answered = false;
@@ -175,6 +177,8 @@ function mainFields(r: CleanRecord): AnyField[] {
     case 'order':
     case 'quotation':
       return r.values.lines.map((l) => l.product);
+    case 'visit':
+      return [...r.values.lines.map((l) => l.product), r.values.paymentAmount];
   }
 }
 
@@ -182,7 +186,7 @@ function mainFields(r: CleanRecord): AnyField[] {
  *  the others only whether there is a main field: one good name beats two bad ones. */
 function mainCount(r: CleanRecord): number {
   const read = mainFields(r).filter((f) => f.value !== null).length;
-  return r.recordType === 'order' || r.recordType === 'quotation' ? read : Math.min(read, 1);
+  return r.recordType === 'order' || r.recordType === 'quotation' || r.recordType === 'visit' ? read : Math.min(read, 1);
 }
 
 /** At least one main field was read, and none of those read is in doubt. A field that
@@ -191,6 +195,12 @@ function mainCount(r: CleanRecord): number {
 export function mainFieldsClear(r: CleanRecord): boolean {
   if (r.recordType === 'order' || r.recordType === 'quotation') {
     return r.values.lines.length > 0 && r.values.lines.every((l) => l.product.sure && l.quantity.sure);
+  }
+  if (r.recordType === 'visit') {
+    // Many visits have neither an order nor a payment. The feedback is a retelling in
+    // any case, so a doubt there is not worth a second look.
+    const { lines, paymentAmount } = r.values;
+    return hasAnything(r) && lines.every((l) => l.product.sure && l.quantity.sure) && (paymentAmount.value === null || paymentAmount.sure);
   }
   const read = mainFields(r).filter((f) => f.value !== null);
   return read.length > 0 && read.every((f) => f.sure);
@@ -209,5 +219,7 @@ export function hasAnything(r: CleanRecord): boolean {
     case 'customer':
     case 'lead':
       return Object.values(r.values).some((v) => !Array.isArray(v) && v.value !== null);
+    case 'visit':
+      return mainCount(r) > 0 || [r.values.mood, r.values.feedback, r.values.followUpDate, r.values.followUpWhat, r.values.paymentType].some((f) => f.value !== null);
   }
 }
