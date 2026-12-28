@@ -318,6 +318,8 @@ export interface WhatsAppConfig {
   waba_id?: string;
   access_token: string;
   verify_token?: string;
+  /** Encrypted. Set when the client uses their own Meta app. */
+  app_secret?: string | null;
   status: 'connected' | 'disconnected';
   connected_at?: string;
   /**

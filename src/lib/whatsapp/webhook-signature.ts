@@ -32,6 +32,15 @@ export function verifyMetaWebhookSignature(
     return false
   }
 
+  return matchesSignature(rawBody, signatureHeader, secret)
+}
+
+/** Was `rawBody` signed with `secret`? The caller decides whose secret it is. */
+export function matchesSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string,
+): boolean {
   if (!signatureHeader) return false
   if (!signatureHeader.startsWith('sha256=')) return false
 
