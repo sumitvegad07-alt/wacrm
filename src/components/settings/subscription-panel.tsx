@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
+import { AiCredits } from '@/components/settings/ai-credits';
 import { SettingsPanel } from '@/components/settings/settings-layout';
 import { isNewPlan, PLAN_LABEL } from '@/lib/plans/catalog';
 import { countSeatUsage } from '@/lib/billing/seats';
@@ -153,6 +154,8 @@ export function SubscriptionPanel() {
             </div>
           </div>
         </div>
+
+        <AiCredits customerId={data.customerId} />
       </div>
     </SettingsPanel>
   );
