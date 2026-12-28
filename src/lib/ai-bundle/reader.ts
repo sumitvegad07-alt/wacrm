@@ -8,7 +8,7 @@ import { cleanRecord, type CleanRecord } from './clean';
 import { DeadlineError, MIN_MODEL_MS, withDeadline } from './deadline';
 import type { Photo } from './media';
 import { modelCostPaise, modelIds } from './models';
-import { indiaDate, systemPrompt, userPrompt } from './prompts';
+import { indiaDate, systemPrompt, userPrompt, visitParts } from './prompts';
 import { ANSWER_SCHEMAS, RAW_SCHEMAS } from './schemas';
 
 const FIRST_TIMEOUT_MS = 25_000;
@@ -129,7 +129,7 @@ export async function readRecord(input: ReadInput, ask: AskClaude, now: () => nu
     spend.costPaise += modelCostPaise(model, answer.inputTokens, answer.outputTokens);
     // Refusal, cut off, schema not met, or a reason that does not exist yet: no answer.
     if (answer.stopReason !== 'end_turn' || answer.text === null) return null;
-    return parse(recordType, answer.text, indiaDate(input.madeAt), input.choices);
+    return parse(recordType, answer.text, indiaDate(input.madeAt), input.choices, input.visit);
   };
 
   const first = await call(models.first, FIRST_TIMEOUT_MS);
@@ -151,7 +151,7 @@ function isTimeout(e: unknown): boolean {
   return e instanceof DeadlineError || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError;
 }
 
-function parse(recordType: AiRecordType, text: string, today: string, choices?: string[]): CleanRecord | null {
+function parse(recordType: AiRecordType, text: string, today: string, choices?: string[], visit?: AiVisitInfo): CleanRecord | null {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -160,7 +160,20 @@ function parse(recordType: AiRecordType, text: string, today: string, choices?: 
   }
   const checked = RAW_SCHEMAS[recordType].safeParse(json);
   // The schema was picked by the same recordType, which TypeScript cannot follow here.
-  return checked.success ? cleanRecord(recordType, checked.data as never, today, choices) : null;
+  if (!checked.success) return null;
+  const record = cleanRecord(recordType, checked.data as never, today, choices);
+  return record.recordType === 'visit' && visit ? { ...record, values: onlyAllowed(record.values, visit) } : record;
+}
+
+/** A part this person may not use counts as not read, so an answer with nothing else takes no entry. */
+function onlyAllowed(values: Extract<CleanRecord, { recordType: 'visit' }>['values'], visit: AiVisitInfo): typeof values {
+  const may = visitParts(visit);
+  const none = { value: null, sure: false };
+  return {
+    ...values,
+    ...(may.order || may.deal || may.quotation ? {} : { lines: [] }),
+    ...(may.payment ? {} : { paymentAmount: none, paymentType: none, paymentDate: none, paymentReference: none, paymentNotes: none }),
+  };
 }
 
 type AnyField = AiField<string | number>;
@@ -239,7 +252,7 @@ export function hasAnything(r: CleanRecord): boolean {
     case 'lead':
       return Object.values(r.values).some((v) => !Array.isArray(v) && v.value !== null);
     case 'visit':
-      return mainCount(r) > 0 || r.values.activities.length > 0 || [r.values.mood, r.values.feedback, r.values.paymentType].some((f) => f.value !== null);
+      return mainCount(r) > 0 || r.values.activities.length > 0 || [r.values.mood, r.values.feedback, r.values.paymentType, r.values.paymentReference, r.values.paymentNotes].some((f) => f.value !== null);
     case 'expenses':
     case 'activity':
       return r.values.items.length > 0;

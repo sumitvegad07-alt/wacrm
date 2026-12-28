@@ -5,7 +5,7 @@ import { cleanRecord } from './clean';
 import type { Reservation } from './database';
 import { emptyLookups, failedLookups, type Lookups } from './lookups';
 import { systemPrompt, userPrompt } from './prompts';
-import { hasAnything, mainFieldsClear, type Answer } from './reader';
+import { hasAnything, mainFieldsClear, readRecord, type Answer } from './reader';
 import { extract, type ServiceDeps } from './service';
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -171,5 +171,19 @@ describe('the instructions', () => {
   });
   it('a photo in a visit is the written order', () => {
     expect(userPrompt('photo', null, new Date(NOW))).toContain('photo');
+  });
+});
+
+describe('what the test agents found', () => {
+  const read = async (parts: AiVisitInfo['parts'], o: object) => {
+    const ask = async (): Promise<Answer> => ({ stopReason: 'end_turn', text: JSON.stringify({ ...RAW, ...o }), inputTokens: 10, outputTokens: 10 });
+    return readRecord({ recordType: 'visit', visit: { targetType: 'Customer', parts }, photo: null, transcript: 'words', allowStrong: false, deadline: Date.now() + 60_000, madeAt: new Date() } as never, ask);
+  };
+  it('a payment reference alone is worth keeping', async () => {
+    expect(await read(['payment'], { paymentReference: f('UTR 123456') })).toMatchObject({ ok: true });
+  });
+  it('only a part this person may not use takes no entry', async () => {
+    expect(await read([], { paymentAmount: f('500') })).toMatchObject({ ok: false, code: 'unreadable' });
+    expect(await read(['order'], { paymentAmount: f('500'), feedback: f('Pays later') })).toMatchObject({ ok: true, record: { values: { paymentAmount: { value: null }, feedback: { value: 'Pays later' } } } });
   });
 });

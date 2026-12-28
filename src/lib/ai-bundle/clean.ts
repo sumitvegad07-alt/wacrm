@@ -309,7 +309,7 @@ const cleanActivity = (r: RawResults['visit']['activities'][number], today: stri
 });
 
 /** A day, a time or a type alone is an activity too: "visit him on Monday" has little more. */
-const isActivity = (a: ReturnType<typeof cleanActivity>) => a.what.value !== null || a.date.value !== null || a.type.sure;
+const isActivity = (a: ReturnType<typeof cleanActivity>) => a.what.value !== null || a.date.value !== null || a.time.value !== null || a.person !== null || a.type.sure;
 
 /** The first MAX_ITEMS of a list. More than that is told, never dropped in silence. */
 function firstItems<T>(items: T[], extras: AiExtra[]): { items: T[]; extras: AiExtra[] } {
@@ -327,6 +327,16 @@ const expenseItem = (r: Omit<RawResults['expense'], 'extras'>, today: string) =>
 
 const plusDays = (day: string, days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
 
+/** The words a model may use for a part of a day. An unknown word is a full day to look at, never a sure one. */
+function leavePart(raw: RawField): { part: AiLeaveDay['part']; sure: boolean } {
+  const { value, sure } = cleanText(raw, 40);
+  if (value === null) return { part: 'full', sure: true };
+  const word = value.toLowerCase().replace(/[\s-]+/g, '_').replace(/_day$/, '');
+  if (word === 'half') return { part: 'first_half', sure: false };
+  const found = AI_LEAVE_PARTS.find((p) => p === word);
+  return found ? { part: found, sure } : { part: 'full', sure: false };
+}
+
 /** Every day once. Days that were told twice take the later word and are for the person to look at. */
 function leaveDays(spans: RawResults['leave']['spans'], today: string): { days: AiLeaveDay[]; more: boolean } {
   const days = new Map<string, AiLeaveDay>();
@@ -338,12 +348,12 @@ function leaveDays(spans: RawResults['leave']['spans'], today: string): { days: 
     const to = last.value ?? first.value;
     if (!from || !to) continue;
     const back = to < from;
-    const part = oneOf(span.part, AI_LEAVE_PARTS);
-    const sure = first.sure && last.sure && !back && (part.value === null || part.sure);
+    const part = leavePart(span.part);
+    const sure = first.sure && last.sure && !back && part.sure;
     const [a, b] = back ? [to, from] : [from, to];
     for (let day = a; day <= b; day = plusDays(day, 1)) {
       if (!days.has(day) && days.size >= MAX_LEAVE_DAYS) { more = true; break; }
-      days.set(day, { date: day, part: (part.value ?? 'full') as AiLeaveDay['part'], sure: sure && !days.has(day) });
+      days.set(day, { date: day, part: part.part, sure: sure && !days.has(day) });
     }
   }
   return { days: [...days.values()].sort((x, y) => (x.date < y.date ? -1 : 1)), more };
@@ -411,8 +421,9 @@ const CLEANERS = {
   }),
   visit,
   expenses: (r: RawResults['expenses'], today: string) => {
-    const items = r.items.map((i) => expenseItem(i, today))
-      .filter((i) => [i.expenseType, i.amount, i.odometerStart, i.odometerEnd].some((x) => x.value !== null));
+    // One whose amount could not be read is still an expense: the person fills it in.
+    const items = r.items.filter((i) => cleanText(i.amount, 80).value !== null || cleanText(i.remarks, 300).value !== null
+      || [i.expenseType, i.odometerStart, i.odometerEnd].some((x) => cleanText(x, 80).value !== null)).map((i) => expenseItem(i, today));
     return firstItems(items, cleanExtras(r.extras));
   },
   activity: (r: RawResults['activity'], today: string, choices: readonly string[]) => {

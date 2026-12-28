@@ -64,7 +64,7 @@ describe('the expenses of a day', () => {
     expect(v.items.map((i: any) => i.odometerEnd)).toEqual([{ value: 1126, sure: false }, { value: 10570, sure: true }]);
   });
   it('an empty one is dropped, and too many are told', () => {
-    expect(values('expenses', { items: [cost({ remarks: f('nice day') }), DAY.items[1]], extras: [] }).items).toHaveLength(1);
+    expect(values('expenses', { items: [cost(), DAY.items[1]], extras: [] }).items).toHaveLength(1);
     const many = values('expenses', { items: Array(MAX_ITEMS + 5).fill(DAY.items[1]), extras: [] });
     expect(many.items).toHaveLength(MAX_ITEMS);
     expect(many.extras[0].label).toBe('Not read');
@@ -144,4 +144,19 @@ describe('the names the phone sends', () => {
   it('every form has its own instructions', () => {
     for (const t of ['expenses', 'activity', 'leave'] as const) expect(systemPrompt(t, undefined, ['A'])).not.toContain('undefined');
   });
+});
+
+describe('what the test agents found', () => {
+  it('an expense whose amount could not be read stays in the list', () => {
+    const v = values('expenses', { items: [cost({ amount: f('two hundred'), remarks: f('Parking at Alpha Mall') }), cost({ expenseType: f('toll'), amount: f('80') }), cost()], extras: [] });
+    expect(v.items).toHaveLength(2);
+    expect(v.items[0]).toMatchObject({ amount: { value: null }, remarks: { value: 'Parking at Alpha Mall' } });
+  });
+  it('an activity with only a time or a person stays in the list', () => {
+    expect(values('activity', { items: [todo({ time: f('16:00') }), todo({ person: f('Ravi') }), todo()], extras: [] }).items).toHaveLength(2);
+  });
+  it.each([['half', 'first_half', false], ['half day', 'first_half', false], ['second half', 'second_half', true], ['full day', 'full', true], ['evening', 'full', false], [null, 'full', true]])(
+    'leave part %s is %s, sure %s', (said, part, sure) => {
+      expect(values('leave', leaveRaw([span('2026-12-29', '2026-12-29', said)])).days).toEqual([{ date: '2026-12-29', part, sure }]);
+    });
 });
