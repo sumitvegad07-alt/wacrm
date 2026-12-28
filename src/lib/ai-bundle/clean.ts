@@ -153,12 +153,15 @@ export function cleanQuantity(raw: RawField): AiField<number> {
   return { value: quantity, sure: sure && !money && Math.abs(quantity - n) < 1e-6 };
 }
 
-const KM_WORD = /(?<=^|[\s\p{N}])(k\.?\s?ms?\.?|kilomet(re|er)s?|किमी|किलोमीटर|કિમી|કિલોમીટર)(?=\s|$)/giu;
+const KM = String.raw`(?:k\.?\s?ms?\.?|kilomet(?:re|er)s?|कि\.?\s?मी\.?|किलोमीटर|કિ\.?\s?મી\.?|કિલોમીટર)`;
+const KM_WORD = new RegExp(String.raw`(?<=^|[\s\p{N}])${KM}(?=\s|$)`, 'giu');
+/** "KM: 10534" and "KM-10534". */
+const KM_LABEL = new RegExp(String.raw`^${KM}\s*[:–-]\s*`, 'iu');
 
 /** A kilometre reading. Zero is a real one: a new vehicle. */
 export function cleanReading(raw: RawField): AiField<number> {
   const { value, sure } = cleanText(raw, 40);
-  const text = (value ?? '').replace(KM_WORD, ' ').trim();
+  const text = (value ?? '').trim().replace(KM_LABEL, '').replace(KM_WORD, ' ').trim();
   // "10 534" is one number, but it could be two, so the person looks at it.
   const split = /^\p{N}{1,3}( \p{N}{3})+$/u.test(text);
   const n = value === null ? null : parseNumber(split ? text.replace(/ /g, '') : text);

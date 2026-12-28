@@ -143,7 +143,7 @@ describe('payment: the date boxes of a cheque are not its number', () => {
 });
 
 it('kilometre readings', () => {
-  for (const [text, value] of [['10534', 10534], ['10,534 km', 10534], ['૧૦૫૩૪', 10534], ['0', 0], ['10534.4 KMs', 10534.4], ['10534 k.m.', 10534], ['KM 10534', 10534], ['10534km', 10534]] as const) expect(cleanReading(f(text))).toEqual({ value, sure: true });
+  for (const [text, value] of [['10534', 10534], ['10,534 km', 10534], ['૧૦૫૩૪', 10534], ['0', 0], ['10534.4 KMs', 10534.4], ['10534 k.m.', 10534], ['KM 10534', 10534], ['10534km', 10534], ['10534 કિ.મી.', 10534], ['10534 कि.मी.', 10534], ['10534 કિમી', 10534], ['KM: 10534', 10534], ['KM-10534', 10534]] as const) expect(cleanReading(f(text))).toEqual({ value, sure: true });
   expect(cleanReading(f('10 534'))).toEqual({ value: 10534, sure: false });
   for (const text of ['ten', '-5', '99999999', '10534 10652', '10534 to 10652', 'km', null]) expect(cleanReading(f(text))).toEqual(none);
 });
