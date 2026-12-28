@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanAmount, cleanDate, cleanEmail, cleanPhone, cleanPincode, cleanQuantity, cleanRecord, cleanText, tenDigits } from './clean';
+import { cleanAmount, cleanDate, cleanEmail, cleanPhone, cleanPincode, cleanQuantity, cleanRecord, cleanText, tenDigits, cleanReading } from './clean';
 
 const f = (value: string | null, sure = true) => ({ value, sure });
 const none = { value: null, sure: false };
@@ -140,4 +140,9 @@ describe('payment: the date boxes of a cheque are not its number', () => {
     expect(read({ paymentType: f('NEFT'), reference: f('99887766') })).toEqual({ date: none, reference: { value: '99887766', sure: true } });
   });
   it('reads a date written as eight digits', () => expect(cleanDate(f('15012027'), 'payment', TODAY)).toEqual({ value: '2027-01-15', sure: true }));
+});
+
+it('kilometre readings', () => {
+  for (const [text, value] of [['10534', 10534], ['10,534 km', 10534], ['૧૦૫૩૪', 10534], ['0', 0], ['10534.4 KMs', 10534.4]] as const) expect(cleanReading(f(text))).toEqual({ value, sure: true });
+  for (const text of ['ten', '-5', '99999999', null]) expect(cleanReading(f(text))).toEqual(none);
 });

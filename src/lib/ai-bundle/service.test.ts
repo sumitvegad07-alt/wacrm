@@ -158,12 +158,14 @@ describe('extract: after a reservation, finish is always called once', () => {
     const unsure = { ...ORDER, lines: [{ product: f('Parle G 100g', false), quantity: f('5'), unit: f(null) }] };
     const no = setup({ ask: vi.fn(async () => reply(unsure)) });
     await no.go(photo());
-    expect(no.deps.ask).toHaveBeenCalledTimes(1);
+    const readers = (deps: ServiceDeps) => vi.mocked(deps.ask!).mock.calls.map(([q]) => q).filter((q) => q.recordType !== 'products').map((q) => q.model);
+    expect(readers(no.deps)).toEqual(['claude-haiku-5-5']);
     expect(vi.mocked(no.deps.finish).mock.calls[0][1].strong).toBe(false);
     const yes = setup({ ask: vi.fn(async () => reply(unsure)), reserve: async () => ({ ok: true, maxVoiceSeconds: 60, allowStrong: true, usage: usage(8) }) });
     await yes.go(photo());
-    expect(yes.deps.ask).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(yes.deps.finish).mock.calls[0][1]).toMatchObject({ strong: true, model: 'claude-sonnet-5-6', inputTokens: 2000 });
+    expect(readers(yes.deps)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
+    // The third call is the small question about the product.
+    expect(vi.mocked(yes.deps.finish).mock.calls[0][1]).toMatchObject({ strong: true, model: 'claude-sonnet-5-6', inputTokens: 3000 });
   });
   it('speech that breaks half-way is paid for as far as it was heard', async () => {
     const transcribe = vi.fn(async () => ({ text: 'paanch' })).mockResolvedValueOnce({ text: 'paanch' }).mockRejectedValue(new Error());
@@ -200,7 +202,7 @@ describe('extract: lookups', () => {
     expect(await go(photo({ recordType: 'quotation' }))).toMatchObject({ ok: true, result: { party: { status: 'matched', id: 'l1', partyType: 'lead' } } });
   });
   it('an expense keeps its amount', async () => {
-    const bill = { expenseType: f('petrol'), amount: f('350'), date: f(null), remarks: f(null), extras: [] };
+    const bill = { expenseType: f('petrol'), amount: f('350'), odometerStart: f(null), odometerEnd: f(null), date: f(null), remarks: f(null), extras: [] };
     const { go } = setup({ ask: async () => reply(bill), lookups: async () => { throw new Error(); } });
     expect(await go(photo({ recordType: 'expense' }))).toMatchObject({ ok: true, result: { recordType: 'expense', amount: { value: 350 }, expenseType: { text: 'petrol', status: 'none' } } });
   });
@@ -319,4 +321,21 @@ it('answers within 57 seconds when every service hangs', async () => {
 it('every error code has a short message', () => {
   expect(Object.keys(AI_ERROR_MESSAGES).sort()).toEqual(Object.keys(AI_ERROR_HTTP_STATUS).sort());
   for (const m of Object.values(AI_ERROR_MESSAGES)) expect(m.length).toBeLessThan(110);
+});
+
+describe('extract: products that are only similar', () => {
+  const lists = async () => ({ ...emptyLookups(), products: list({ id: 'nectar', name: 'Apple Nectar 1 L', sku: null }, { id: 'maggi', name: 'Maggi Noodles 70 g', sku: null }) });
+  const order = { ...ORDER, party: f(null), lines: [{ product: f('Apples'), quantity: f('5'), unit: f('kg') }, { product: f('Maggi'), quantity: f('2'), unit: f('box') }] };
+  const suggested = (a: Awaited<ReturnType<typeof extract>>) => (a.ok && a.result.recordType === 'order' ? a.result.lines.map((l) => l.product.suggested) : a);
+  it('one small question decides, and it is paid for', async () => {
+    const ask = vi.fn(async (q: { recordType: string }) => reply(q.recordType === 'products' ? { lines: [{ line: 1, choice: null }, { line: 2, choice: 1 }] } : order));
+    const { deps, go } = setup({ ask, lookups: lists });
+    expect(suggested(await go(photo()))).toEqual([null, 'maggi']);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(deps.finish).mock.calls[0][1]).toMatchObject({ outcome: 'done', inputTokens: 2000, outputTokens: 200, strong: false });
+  });
+  it('the order is there also when that question fails', async () => {
+    const ask = vi.fn(async (q: { recordType: string }) => { if (q.recordType === 'products') throw new Error('529'); return reply(order); });
+    expect(suggested(await setup({ ask, lookups: lists }).go(photo()))).toEqual([null, null]);
+  });
 });

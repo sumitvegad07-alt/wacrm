@@ -37,6 +37,14 @@ Multiple Shifts, on the founder's yes. Every company starts with the AI Bundle s
 - The Anthropic key named "ozzo" in Vercel expired on 29 September 2026. It must be replaced before go-live, with a key
   that does not run out unnoticed.
 
+**Changes after the founder's first phone test (28 December 2026)**
+
+- The closest product goes into the order by itself. When a name is not exactly the same, one more small question goes
+  to Anthropic: the words that were read, quantity and unit, and up to 5 similar **product names of the company**. No
+  prices, no customer, no ids. Code: `src/lib/ai-bundle/pick.ts`. The privacy words should mention product names.
+- City, state and pincode are taken out of an address, and kilometre readings of a journey are read.
+- Tested with invented AI answers only. The new instructions have not been tried with the real AI yet.
+
 **Testing without paying (checked 27 December 2026)**
 
 - Sarvam gives a new verified account Rs 100 of free credit that does not expire: about 200 minutes of voice.

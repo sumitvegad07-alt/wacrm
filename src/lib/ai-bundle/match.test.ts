@@ -416,3 +416,23 @@ describe('products: everyday Hindi and Gujarati words', () => {
   });
   it('square mm is sq mm', () => expect(find('cable 2.5 square mm', 'Cable 2.5 sq mm', 'Cable 4 sq mm')).toBe('Cable 2.5 sq mm'));
 });
+
+// Reported on 28 December 2026: "Apples 5 KG" became "Apple nectar".
+describe('products: which similar one is put in the form', () => {
+  const suggested = (text: string, ...names: string[]) => productMatcher(products(...names))(f(text)).suggested;
+  it('the closest one, when everything that was said is in its name', () => {
+    expect(suggested('Parle G', 'Parle G 100g', 'Parle Monaco')).toBe('Parle G 100g');
+    expect(suggested('Balaji Wafers', 'Balaji Wafers Masala 40g')).toBe('Balaji Wafers Masala 40g');
+    expect(suggested('Parle G 200g', 'Parle G 100g', 'Lux')).not.toBeUndefined();
+  });
+  it('none, when it only shares a word', () => {
+    for (const [text, name] of [['Apples', 'Apple Nectar'], ['Apple', 'Apple Nectar 1 L'], ['Tomato', 'Tomato Ketchup'], ['Milk', 'Milk Chocolate 40g']]) {
+      const m = productMatcher(products(name))(f(text));
+      expect(m).toMatchObject({ status: 'choose', suggested: null, candidates: [{ id: name }] });
+    }
+  });
+  it('is not there for a clear match or for none', () => {
+    expect(suggested('Lux', 'Lux')).toBeUndefined();
+    expect(suggested('Bucket', 'Lux')).toBeUndefined();
+  });
+});

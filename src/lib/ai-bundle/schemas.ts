@@ -36,7 +36,7 @@ const lead = z.object({
 
 const order = z.object({ party: field, partyPhone: field, lines, notes: field, extras });
 
-const expense = z.object({ expenseType: field, amount: field, date: field, remarks: field, extras });
+const expense = z.object({ expenseType: field, amount: field, odometerStart: field, odometerEnd: field, date: field, remarks: field, extras });
 
 const payment = z.object({
   party: field,
@@ -50,6 +50,12 @@ const payment = z.object({
 });
 
 export const RAW_SCHEMAS = { customer, lead, order, quotation: order, expense, payment } as const satisfies Record<AiRecordType, z.ZodType>;
+
+/** The answer to "which product of the list is meant", see pick.ts. */
+const products = z.object({ lines: z.array(z.object({ line: z.number().int(), choice: z.number().int().nullable() })) });
+
+export const ANSWER_SCHEMAS = { ...RAW_SCHEMAS, products } as const;
+export type RawPicks = z.infer<typeof products>;
 
 export type RawField = z.infer<typeof field>;
 export type RawResults = { [T in AiRecordType]: z.infer<(typeof RAW_SCHEMAS)[T]> };

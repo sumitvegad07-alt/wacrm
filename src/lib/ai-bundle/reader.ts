@@ -9,7 +9,7 @@ import { DeadlineError, MIN_MODEL_MS, withDeadline } from './deadline';
 import type { Photo } from './media';
 import { modelCostPaise, modelIds } from './models';
 import { indiaDate, systemPrompt, userPrompt } from './prompts';
-import { RAW_SCHEMAS } from './schemas';
+import { ANSWER_SCHEMAS, RAW_SCHEMAS } from './schemas';
 
 const FIRST_TIMEOUT_MS = 25_000;
 const STRONG_TIMEOUT_MS = 30_000;
@@ -22,7 +22,8 @@ const CHARACTERS_PER_TOKEN = 3.5;
 
 export interface Question {
   model: string;
-  recordType: AiRecordType;
+  /** What the answer looks like: one record, or the products that were meant (pick.ts). */
+  recordType: AiRecordType | 'products';
   system: string;
   text: string;
   photo: Photo | null;
@@ -58,7 +59,7 @@ export function askWith(client: Pick<Anthropic, 'messages'>): AskClaude {
         max_tokens: MAX_TOKENS,
         system,
         messages: [{ role: 'user', content }],
-        output_config: { effort: 'medium', format: zodOutputFormat(RAW_SCHEMAS[recordType]) },
+        output_config: { effort: recordType === 'products' ? 'low' : 'medium', format: zodOutputFormat(ANSWER_SCHEMAS[recordType]) },
       },
       { timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) },
     );
@@ -168,6 +169,7 @@ function mainFields(r: CleanRecord): AnyField[] {
     case 'lead':
       return [r.values.companyName, r.values.contactPerson, r.values.phone];
     case 'expense':
+      return [r.values.amount, r.values.odometerStart, r.values.odometerEnd];
     case 'payment':
       return [r.values.amount];
     case 'order':
@@ -201,7 +203,7 @@ export function hasAnything(r: CleanRecord): boolean {
     case 'quotation':
       return mainCount(r) > 0 || r.values.party.value !== null || r.values.partyPhone.value !== null;
     case 'expense':
-      return [r.values.amount, r.values.expenseType, r.values.date].some((f) => f.value !== null);
+      return [r.values.amount, r.values.expenseType, r.values.date, r.values.odometerStart, r.values.odometerEnd].some((f) => f.value !== null);
     case 'payment':
       return [r.values.amount, r.values.party, r.values.partyPhone, r.values.paymentType, r.values.reference, r.values.date].some((f) => f.value !== null);
     case 'customer':

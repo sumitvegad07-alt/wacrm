@@ -25,6 +25,7 @@ import { matchExpenseType, matchParty, matchPaymentType, productMatcher } from '
 import { MediaError, openMedia, type Media } from './media';
 import { AI_ERROR_MESSAGES } from './messages';
 import { NO_LIMIT, type MatchClock } from './name-index';
+import { suggestProducts } from './pick';
 import { readRecord, type AskClaude } from './reader';
 import { SpeechError, transcribeAll, type SpeechToText } from './speech';
 
@@ -195,6 +196,13 @@ async function work(
 
   const matchUntil = Math.min(deps.now() + MAX_MATCH_MS, startedAt + BUDGET.match);
   const result = toResult(read.record, lookups, { late: () => deps.now() >= matchUntil });
+  if (result.recordType === 'order' || result.recordType === 'quotation') {
+    const picked = await suggestProducts(result.lines, deps.ask, startedAt + BUDGET.match, deps.now);
+    result.lines = picked.lines;
+    spent.inputTokens += picked.inputTokens;
+    spent.outputTokens += picked.outputTokens;
+    spent.costPaise += picked.costPaise;
+  }
   return { result: media.kind === 'voice' ? heardNames(result) : result, transcript };
 }
 

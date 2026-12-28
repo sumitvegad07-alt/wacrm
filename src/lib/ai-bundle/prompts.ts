@@ -21,6 +21,8 @@ const ITEMS = `- lines: one entry for each product, in the order written or said
 - notes: delivery or other wishes about the whole list.
 - Never give a price, rate, discount or total anywhere, not in notes or extras either.`;
 
+const PLACE = `- city, state and pincode are often said or written inside the address. Always give them in their own fields too: "12 Station Road, Rajkot" has city "Rajkot". When the state is not given but the city is a well-known Indian city, give its state with sure false. That is the only value you may add yourself.`;
+
 const PARTY = `- partyPhone: the phone number of that same party, not of anyone else.`;
 
 const BY_TYPE: Record<AiRecordType, string> = {
@@ -28,10 +30,12 @@ const BY_TYPE: Record<AiRecordType, string> = {
 - shopName: the name of the shop or business. On a GST certificate use the trade name; if there is none, the legal name.
 - contactPerson: the owner or the person to talk to.
 - phone, email, address (building, street, landmark), area (locality), city, state, pincode.
+${PLACE}
 - Brand advertising on the board is not the shop name.`,
   lead: `The form is a new lead, usually a visiting card.
 - companyName: the company on the card. contactPerson: the person on the card.
 - phone, email, address (without city, state and pincode), city, state, pincode.
+${PLACE}
 - Designation, website, a second phone number and the GST number go in extras.`,
   order: `The form is a sales order: a handwritten list, a screenshot of a chat, or speech.
 - party: the customer the goods are for. The sender's own letterhead is not the customer, unless it is the only name there.
@@ -42,8 +46,9 @@ ${ITEMS}`,
 ${PARTY}
 ${ITEMS}`,
   expense: `The form is one expense of the salesperson, usually a bill or a receipt.
-- expenseType: what the money was for, in one or two words, for example "petrol", "food", "hotel", "bus", "toll".
-- amount: the final amount paid, taxes included, digits only. Not a subtotal and not the cash handed over. When the bill shows a rate and a quantity, check that they give this amount; when they do not, look again, and set sure to false if it stays unclear.
+- expenseType: what the money was for, in one or two words, for example "petrol", "food", "hotel", "bus", "toll". When kilometre readings of a journey are given, it is "travel", with the vehicle when it is named: "bike travel".
+- odometerStart, odometerEnd: the kilometre readings at the start and at the end of a journey, digits only. Give them exactly as said, also when the end is smaller than the start. One number that is only a distance is not a reading: put it in extras.
+- amount: the final amount paid, taxes included, digits only. A kilometre reading is never an amount, and an amount is never worked out from kilometres: when no money is named, it is null. Not a subtotal and not the cash handed over. When the bill shows a rate and a quantity, check that they give this amount; when they do not, look again, and set sure to false if it stays unclear.
 - date: the date of the bill, or the day the person says.
 - remarks: a short useful note, for example the name of the shop or the route. Null when there is nothing to add.`,
   payment: `The form is one payment received from a customer: a cheque, a UPI screenshot, or speech.

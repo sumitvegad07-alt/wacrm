@@ -36,6 +36,11 @@ export interface Loaded<T> {
 
 const MAX_CANDIDATES = 5;
 
+/** From here on a similar product is suggested without asking the AI: everything that was
+ *  said is in its name, and not much else is. "Apples" and "Apple nectar" score 0.67,
+ *  "Tomato" and "Tomato Ketchup" 0.70. */
+const ALIKE = 0.71;
+
 const NONE = (text: string | null): AiMatch => ({ text, status: 'none', id: null, candidates: [] });
 
 /** One clear winner, or a choice, or nothing. */
@@ -105,10 +110,12 @@ export function productMatcher(list: Loaded<ProductRow>, clock: MatchClock = NO_
     for (const word of value.split(/[\s,;:()[\]]+/)) {
       if (/\d/.test(word) && word.length >= 4) for (const row of bySku.get(skuKey(word)) ?? []) suggest(row, LIKELY);
     }
-    return decide(value, ranked(found.values()), sure && !doubt && !list.partial && !cut, (p, twin) => {
+    const best = ranked(found.values());
+    const match = decide(value, best, sure && !doubt && !list.partial && !cut, (p, twin) => {
       const name = p.name?.trim() || p.sku || 'Unnamed';
       return twin && p.sku ? `${name} (${p.sku})` : name;
     });
+    return match.status === 'choose' ? { ...match, suggested: best[0].score >= ALIKE ? best[0].row.id : null } : match;
   };
 }
 

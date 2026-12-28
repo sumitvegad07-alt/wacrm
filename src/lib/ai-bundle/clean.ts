@@ -10,6 +10,7 @@ const OLD_EXPENSE_DAYS = 60;
 const FAR_PAYMENT_DAYS = 366;
 const MAX_AMOUNT = 9_999_999_999.99;
 const MAX_QUANTITY = 1_000_000;
+const MAX_READING = 9_999_999;
 
 const nothing = { value: null, sure: false } as const;
 
@@ -152,6 +153,25 @@ export function cleanQuantity(raw: RawField): AiField<number> {
   return { value: quantity, sure: sure && !money && Math.abs(quantity - n) < 1e-6 };
 }
 
+/** A kilometre reading. Zero is a real one: a new vehicle. */
+export function cleanReading(raw: RawField): AiField<number> {
+  const { value, sure } = cleanText(raw, 40);
+  const n = value === null ? null : parseNumber(value.replace(/\s*(kms?|kilomet(re|er)s?|किमी|કિમી)\.?$/i, ''));
+  if (n === null || n > MAX_READING) return nothing;
+  const reading = Math.round(n * 10) / 10;
+  return { value: reading, sure: sure && Math.abs(reading - n) < 1e-6 };
+}
+
+/** An end below the start is kept as it was read, because the person must see it, but
+ *  then one of the two is wrong and neither is sure. */
+function cleanReadings(r: RawResults['expense']) {
+  const odometerStart = cleanReading(r.odometerStart);
+  const odometerEnd = cleanReading(r.odometerEnd);
+  const wrong = odometerStart.value !== null && odometerEnd.value !== null && odometerEnd.value <= odometerStart.value;
+  if (!wrong) return { odometerStart, odometerEnd };
+  return { odometerStart: { ...odometerStart, sure: false }, odometerEnd: { ...odometerEnd, sure: false } };
+}
+
 function calendarDate(text: string): string | null {
   const t = asciiDigits(text);
   let year: number, month: number, day: number;
@@ -265,6 +285,7 @@ const CLEANERS = {
   expense: (r: RawResults['expense'], today: string) => ({
     expenseType: cleanText(r.expenseType, 80),
     amount: cleanAmount(r.amount),
+    ...cleanReadings(r),
     date: cleanDate(r.date, 'expense', today),
     remarks: cleanText(r.remarks, 300),
     extras: cleanExtras(r.extras),

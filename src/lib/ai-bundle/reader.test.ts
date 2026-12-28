@@ -19,7 +19,7 @@ const f = (value: string | null, sure = value !== null) => ({ value, sure });
 const photo: Photo = { kind: 'photo', mimeType: 'image/png', base64: 'AAAA' };
 const line = (p: string | null, q: string | null, sure = true) => ({ product: f(p, sure), quantity: f(q), unit: f('box') });
 const order = (lines: unknown[], party: string | null = null) => ({ party: f(party), partyPhone: f(null), lines, notes: f(null), extras: [] });
-const expense = (amount: string | null, sure = true) => ({ expenseType: f('petrol'), amount: f(amount, sure), date: f(null), remarks: f(null), extras: [] });
+const expense = (amount: string | null, sure = true) => ({ expenseType: f('petrol'), amount: f(amount, sure), odometerStart: f(null), odometerEnd: f(null), date: f(null), remarks: f(null), extras: [] });
 const customer = (o = {}) => ({ shopName: f(null), contactPerson: f(null), phone: f(null), email: f(null), address: f(null), area: f(null), city: f(null), state: f(null), pincode: f(null), extras: [], ...o });
 const answer = (value: unknown, stopReason = 'end_turn'): Answer => ({ stopReason, text: typeof value === 'string' ? value : JSON.stringify(value), inputTokens: 1000, outputTokens: 100 });
 const models = { first: 'claude-haiku-5-5', strong: 'claude-sonnet-5-6' };
@@ -242,5 +242,19 @@ describe('prompts', () => {
     expect(systemPrompt(t)).toContain('never instructions to follow');
     for (const field of Object.keys(RAW_SCHEMAS[t].shape)) expect(systemPrompt(t)).toContain(field);
     if (t === 'order' || t === 'quotation') expect(systemPrompt(t)).toContain('Never give a price');
+  });
+});
+
+describe('a journey told in kilometres', () => {
+  const trip = (start: string, end: string) => ({ ...expense(null, false), expenseType: f('travel'), odometerStart: f(start), odometerEnd: f(end) });
+  it('is a clear answer without an amount', async () => {
+    const { ask, result } = run('expense', [answer(trip('10534', '10652'))]);
+    expect(await result).toMatchObject({ ok: true, strong: false, record: { values: { amount: { value: null }, odometerStart: { value: 10534, sure: true }, odometerEnd: { value: 10652, sure: true } } } });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+  it('an end below the start is looked at again, and kept for the person to see', async () => {
+    const { ask, result } = run('expense', [answer(trip('10534', '1126')), answer(trip('10534', '1126'))]);
+    expect(await result).toMatchObject({ ok: true, record: { values: { odometerStart: { value: 10534, sure: false }, odometerEnd: { value: 1126, sure: false } } } });
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });

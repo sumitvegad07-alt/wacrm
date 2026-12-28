@@ -11,7 +11,7 @@
 // and the ordinary save path (rights, prices, schemes, validation) is unchanged.
 // ============================================================
 
-export const AI_CONTRACT_VERSION = 1;
+export const AI_CONTRACT_VERSION = 2;
 
 export const AI_EXTRACT_PATH = '/api/ai/extract';
 export const AI_STATUS_PATH = '/api/ai/status';
@@ -76,6 +76,10 @@ export interface AiMatch {
   id: string | null;
   /** Best first, at most 5. Contains the matched one when status is 'matched'. */
   candidates: AiCandidate[];
+  /** Only for a product with status 'choose': the candidate that was most likely meant, to
+   *  put in the form for the person to look at. Null when what was said is probably not in
+   *  the list at all: apples are not apple nectar. Missing from a version 1 server. */
+  suggested?: string | null;
 }
 
 export interface AiPartyMatch extends AiMatch {
@@ -148,6 +152,10 @@ export interface AiExpenseResult {
   /** YYYY-MM-DD, never in the future. */
   date: AiField<string>;
   remarks: AiField<string>;
+  /** The kilometre readings of a journey, as said, also when the end is below the start.
+   *  Missing from a version 1 server. */
+  odometerStart?: AiField<number>;
+  odometerEnd?: AiField<number>;
   extras: AiExtra[];
 }
 
