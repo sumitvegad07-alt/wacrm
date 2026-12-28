@@ -250,3 +250,25 @@ describe('handleTemplateWebhookChange — unknown field', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('handleTemplateWebhookChange — limited to one account', () => {
+  it.each([
+    ['message_template_status_update', { event: 'APPROVED', message_template_id: 7 }],
+    ['message_template_quality_update', { new_quality_score: 'RED', message_template_id: 7 }],
+  ])('%s only touches the signing account', async (field, value) => {
+    const filters: Array<[string, unknown]> = [];
+    const q = {
+      update: () => q,
+      eq: (c: string, v: unknown) => (filters.push([c, v]), q),
+      select: () => q,
+      then: (ok: (v: unknown) => unknown) =>
+        Promise.resolve({ data: [{ id: 't' }], error: null }).then(ok),
+    };
+    const stub = { from: () => q } as unknown as SupabaseClient;
+    await handleTemplateWebhookChange({ field, value }, stub, 'acct-a');
+    expect(filters).toEqual([
+      ['meta_template_id', '7'],
+      ['account_id', 'acct-a'],
+    ]);
+  });
+});

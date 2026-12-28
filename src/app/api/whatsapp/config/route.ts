@@ -7,6 +7,7 @@ import {
   verifyPhoneNumber,
 } from '@/lib/whatsapp/meta-api'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { isValidAppSecret } from '@/lib/whatsapp/webhook-tenant-auth'
 import { serviceRoleKey } from '@/lib/supabase/service-role-key'
 
 /**
@@ -186,7 +187,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { phone_number_id, waba_id, access_token, verify_token, pin } = body
+    const { phone_number_id, waba_id, access_token, verify_token, pin, app_secret } = body
 
     if (!access_token || !phone_number_id) {
       return NextResponse.json(
@@ -202,6 +203,16 @@ export async function POST(request: Request) {
           { status: 400 }
         )
       }
+    }
+
+    if (app_secret && !isValidAppSecret(app_secret)) {
+      return NextResponse.json(
+        {
+          error:
+            'App Secret must be 32 characters (0-9 and a-f). Copy it from Meta → your app → App settings → Basic.',
+        },
+        { status: 400 }
+      )
     }
 
     // Reject if another account has already claimed this phone_number_id.
@@ -255,9 +266,11 @@ export async function POST(request: Request) {
     // Encrypt sensitive tokens before storing
     let encryptedAccessToken: string
     let encryptedVerifyToken: string | null
+    let encryptedAppSecret: string | null
     try {
       encryptedAccessToken = encrypt(access_token)
       encryptedVerifyToken = verify_token ? encrypt(verify_token) : null
+      encryptedAppSecret = app_secret ? encrypt(app_secret) : null
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown encryption error'
       console.error('Encryption failed:', message)
@@ -359,6 +372,8 @@ export async function POST(request: Request) {
       waba_id: waba_id || null,
       access_token: encryptedAccessToken,
       verify_token: encryptedVerifyToken,
+      // Left out when blank, so a later save keeps the stored secret.
+      ...(encryptedAppSecret ? { app_secret: encryptedAppSecret } : {}),
       status: registrationError ? 'disconnected' : 'connected',
       connected_at: registrationError ? null : new Date().toISOString(),
       registered_at: registrationError ? null : registeredAt,

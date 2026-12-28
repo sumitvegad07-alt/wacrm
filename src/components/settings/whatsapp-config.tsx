@@ -62,6 +62,7 @@ export function WhatsAppConfig() {
   const [accessToken, setAccessToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
   const [pin, setPin] = useState('');
+  const [appSecret, setAppSecret] = useState('');
   const [tokenEdited, setTokenEdited] = useState(false);
 
   // True once /register has succeeded on Meta's side (timestamp set
@@ -114,6 +115,7 @@ export function WhatsAppConfig() {
         setAccessToken(MASKED_TOKEN);
         setVerifyToken('');
         setPin('');
+        setAppSecret('');
         setTokenEdited(false);
       } else {
         setConfig(null);
@@ -122,6 +124,7 @@ export function WhatsAppConfig() {
         setAccessToken('');
         setVerifyToken('');
         setPin('');
+        setAppSecret('');
         setTokenEdited(false);
       }
       // Clear any stale probe result when reloading the row.
@@ -198,6 +201,8 @@ export function WhatsAppConfig() {
         // requires it on first save or when changing numbers; for a
         // simple token rotation, leaving it blank skips re-register.
         pin: pin.trim() || null,
+        // Blank keeps the secret that is already saved.
+        app_secret: appSecret.trim() || null,
       };
 
       if (tokenEdited && accessToken !== MASKED_TOKEN && accessToken.trim()) {
@@ -345,6 +350,7 @@ export function WhatsAppConfig() {
       setWabaId('');
       setAccessToken('');
       setVerifyToken('');
+      setAppSecret('');
       setTokenEdited(false);
       setConnectionStatus('disconnected');
       setResetReason(null);
@@ -620,6 +626,23 @@ export function WhatsAppConfig() {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="wa-app-secret" className="text-muted-foreground">Meta App Secret</Label>
+              <Input
+                id="wa-app-secret"
+                type="password"
+                autoComplete="new-password"
+                placeholder={config?.app_secret ? 'Saved. Leave blank to keep it' : '32-character secret'}
+                value={appSecret}
+                onChange={(e) => setAppSecret(e.target.value)}
+                className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
+              />
+              <p className="text-xs text-muted-foreground">
+                Needed to receive messages when you use your own Meta app. Find it in Meta under
+                your app &gt; App settings &gt; Basic &gt; App secret.
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <Label className="text-muted-foreground">Webhook Verify Token</Label>
               <Input
                 placeholder="Create a custom verify token"
@@ -819,6 +842,7 @@ export function WhatsAppConfig() {
                     <li>Copy your <strong className="text-foreground">Phone Number ID</strong></li>
                     <li>Copy your <strong className="text-foreground">WhatsApp Business Account ID</strong></li>
                     <li>Generate a <strong className="text-foreground">Permanent Access Token</strong> from Business Settings &gt; System Users</li>
+                    <li>Copy your <strong className="text-foreground">App Secret</strong> from App settings &gt; Basic</li>
                   </ol>
                 </AccordionContent>
               </AccordionItem>
@@ -833,6 +857,7 @@ export function WhatsAppConfig() {
                 <AccordionContent className="text-muted-foreground">
                   <ol className="list-decimal list-inside space-y-1 text-sm">
                     <li>Go to WhatsApp &gt; Configuration</li>
+                    <li>Save this page first, so the Verify Token is ready</li>
                     <li>Click &quot;Edit&quot; on the Webhook section</li>
                     <li>Paste the <strong className="text-foreground">Webhook Callback URL</strong> from above</li>
                     <li>Enter the same <strong className="text-foreground">Verify Token</strong> you set here</li>
