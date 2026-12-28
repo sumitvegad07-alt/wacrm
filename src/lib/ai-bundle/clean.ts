@@ -153,13 +153,18 @@ export function cleanQuantity(raw: RawField): AiField<number> {
   return { value: quantity, sure: sure && !money && Math.abs(quantity - n) < 1e-6 };
 }
 
+const KM_WORD = /(?<=^|[\s\p{N}])(k\.?\s?ms?\.?|kilomet(re|er)s?|किमी|किलोमीटर|કિમી|કિલોમીટર)(?=\s|$)/giu;
+
 /** A kilometre reading. Zero is a real one: a new vehicle. */
 export function cleanReading(raw: RawField): AiField<number> {
   const { value, sure } = cleanText(raw, 40);
-  const n = value === null ? null : parseNumber(value.replace(/\s*(kms?|kilomet(re|er)s?|किमी|કિમી)\.?$/i, ''));
+  const text = (value ?? '').replace(KM_WORD, ' ').trim();
+  // "10 534" is one number, but it could be two, so the person looks at it.
+  const split = /^\p{N}{1,3}( \p{N}{3})+$/u.test(text);
+  const n = value === null ? null : parseNumber(split ? text.replace(/ /g, '') : text);
   if (n === null || n > MAX_READING) return nothing;
   const reading = Math.round(n * 10) / 10;
-  return { value: reading, sure: sure && Math.abs(reading - n) < 1e-6 };
+  return { value: reading, sure: sure && !split && Math.abs(reading - n) < 1e-6 };
 }
 
 /** An end below the start is kept as it was read, because the person must see it, but
