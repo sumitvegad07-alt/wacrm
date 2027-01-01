@@ -138,10 +138,10 @@ The data deletion section is not on the website yet. I have written it, and I wi
 
 | Name | Value |
 |---|---|
-| `META_APP_ID` | The App ID from Step 1 |
+| `META_APP_ID` | `1718346530001273` |
 | `META_APP_SECRET` | In Meta: your app > App settings > Basic > App secret > Show. Copy it straight into Vercel |
 | `META_SIGNUP_CONFIG_ID` | The Configuration ID from Step 5 |
-| `META_SIGNUP_ACCOUNTS` | I will give you this |
+| `META_SIGNUP_ACCOUNTS` | `30501611-869f-4a59-8cec-a9763d73ced8` (your own account only) |
 | `META_WEBHOOK_VERIFY_TOKEN` | Any private word you choose |
 
 4. Tell me "done". I will restart the site so it picks them up.
