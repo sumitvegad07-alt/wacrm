@@ -16,6 +16,7 @@ import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
+import { handleAccountUpdate } from '@/lib/whatsapp/account-update'
 import { dispatchInboundToAI } from '@/lib/ai/engine'
 import { serviceRoleKey } from '@/lib/supabase/service-role-key'
 
@@ -98,6 +99,12 @@ export async function GET(request: Request) {
         { error: 'Missing verification parameters' },
         { status: 400 }
       )
+    }
+
+    // The OZZO app's own token. It must not depend on any customer's row.
+    const platformToken = process.env.META_WEBHOOK_VERIFY_TOKEN
+    if (platformToken && verifyToken === platformToken) {
+      return new Response(challenge, { status: 200, headers: { 'Content-Type': 'text/plain' } })
     }
 
     // Fetch all whatsapp configs to check verify tokens
@@ -254,6 +261,12 @@ async function processWebhook(changes: VerifiedChange[]) {
         supabaseAdmin(),
         accountId,
       )
+      continue
+    }
+
+    if (change.field === 'account_update') {
+      // accountId is null only when the OZZO app signed the event.
+      if (accountId === null) await handleAccountUpdate(change.value, supabaseAdmin())
       continue
     }
 

@@ -320,6 +320,10 @@ export interface WhatsAppConfig {
   verify_token?: string;
   /** Encrypted. Set when the client uses their own Meta app. */
   app_secret?: string | null;
+  /** How the number was connected. */
+  connect_method?: 'manual' | 'meta_signup';
+  /** Encrypted. Set when OZZO registered the number. */
+  registration_pin?: string | null;
   status: 'connected' | 'disconnected';
   connected_at?: string;
   /**

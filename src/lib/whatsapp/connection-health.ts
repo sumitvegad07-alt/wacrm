@@ -72,6 +72,8 @@ export interface CheckConnectionArgs {
    * schedule. Set false for a pure read-only diagnostic.
    */
   repair?: boolean
+  /** Connected with the button: the fix is to click it again, not to make a token. */
+  viaMetaSignup?: boolean
 }
 
 export async function checkConnectionHealth(
@@ -150,7 +152,9 @@ export async function checkConnectionHealth(
     level = 'broken'
     summary = 'WhatsApp is disconnected — the access token is no longer accepted by Meta.'
     actions.push(
-      'Generate a new System User token in Meta Business Settings and save it in Settings → WhatsApp. Choose expiry "Never" so this does not recur.',
+      args.viaMetaSignup
+        ? 'Open Settings → WhatsApp and click Connect WhatsApp again.'
+        : 'Generate a new System User token in Meta Business Settings and save it in Settings → WhatsApp. Choose expiry "Never" so this does not recur.',
     )
   } else if (!phoneReachable) {
     level = 'broken'
@@ -178,7 +182,9 @@ export async function checkConnectionHealth(
       level = 'broken'
       summary = 'The WhatsApp access token expires today. Messages are about to stop.'
       actions.unshift(
-        'Replace the token now with a System User token set to never expire.',
+        args.viaMetaSignup
+          ? 'Open Settings → WhatsApp and click Connect again now.'
+          : 'Replace the token now with a System User token set to never expire.',
       )
     } else if (daysRemaining <= EXPIRY_WARNING_DAYS) {
       if (level === 'healthy') level = 'warning'
@@ -187,7 +193,9 @@ export async function checkConnectionHealth(
           ? 'WhatsApp is working, but the access token expires tomorrow.'
           : `WhatsApp is working, but the access token expires in ${daysRemaining} days.`
       actions.unshift(
-        'Replace it with a System User token set to never expire, so the connection stops breaking on a timer.',
+        args.viaMetaSignup
+          ? 'Open Settings → WhatsApp and click Connect again before then.'
+          : 'Replace it with a System User token set to never expire, so the connection stops breaking on a timer.',
       )
     }
   }

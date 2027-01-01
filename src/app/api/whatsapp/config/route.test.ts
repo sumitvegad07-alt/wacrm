@@ -53,6 +53,11 @@ describe("POST /api/whatsapp/config — app secret", () => {
     expect(decrypt(h.saved[0].app_secret as string)).toBe(secret);
   });
 
+  it("marks a typed-in connection as manual and forgets the signup PIN", async () => {
+    expect((await save({})).status).toBe(200);
+    expect(h.saved[0]).toMatchObject({ connect_method: "manual", registration_pin: null });
+  });
+
   it("keeps the saved secret when the box is left blank", async () => {
     h.existing = { id: "c1", registered_at: null, phone_number_id: "phone-a" };
     expect((await save({ app_secret: null })).status).toBe(200);

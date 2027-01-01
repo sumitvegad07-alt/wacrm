@@ -374,6 +374,8 @@ export async function POST(request: Request) {
       verify_token: encryptedVerifyToken,
       // Left out when blank, so a later save keeps the stored secret.
       ...(encryptedAppSecret ? { app_secret: encryptedAppSecret } : {}),
+      connect_method: 'manual',
+      registration_pin: null,
       status: registrationError ? 'disconnected' : 'connected',
       connected_at: registrationError ? null : new Date().toISOString(),
       registered_at: registrationError ? null : registeredAt,

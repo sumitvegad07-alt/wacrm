@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   const db = supabaseAdmin()
   const { data: configs, error } = await db
     .from('whatsapp_config')
-    .select('account_id, phone_number_id, waba_id, access_token, status')
+    .select('account_id, phone_number_id, waba_id, access_token, status, connect_method')
 
   if (error) {
     console.error('[whatsapp-health] could not read configs:', error)
@@ -74,6 +74,7 @@ export async function GET(request: Request) {
         wabaId: (config.waba_id as string | null) ?? null,
         accessToken,
         repair: true,
+        viaMetaSignup: config.connect_method === 'meta_signup',
       })
 
       if (health.checks.subscriptionRepaired) repaired++

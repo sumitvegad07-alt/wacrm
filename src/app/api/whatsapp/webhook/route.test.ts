@@ -50,7 +50,7 @@ vi.mock("@/lib/automations/engine", () => ({ runAutomationsForTrigger: vi.fn() }
 vi.mock("@/lib/flows/engine", () => ({ dispatchInboundToFlows: vi.fn() }));
 vi.mock("@/lib/ai/engine", () => ({ dispatchInboundToAI: vi.fn() }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const SECRET = "a".repeat(32);
 
@@ -131,5 +131,18 @@ describe("POST /api/whatsapp/webhook", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     h.failLookup = true;
     expect(await send(status("wamid.a"), SECRET)).toBe(500);
+  });
+});
+
+describe("GET /api/whatsapp/webhook: the OZZO app", () => {
+  const check = (token: string) =>
+    GET(new Request(`http://localhost/api/whatsapp/webhook?hub.mode=subscribe&hub.challenge=42&hub.verify_token=${token}`));
+
+  it("accepts the platform verify token", async () => {
+    vi.stubEnv("META_WEBHOOK_VERIFY_TOKEN", "ozzo-private-word");
+    const res = await check("ozzo-private-word");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("42");
+    vi.unstubAllEnvs();
   });
 });

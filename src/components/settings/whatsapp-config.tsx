@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { ConnectWhatsApp } from '@/components/settings/connect-whatsapp';
 import { SettingsPanel } from '@/components/settings/settings-layout';
 import {
   Accordion,
@@ -64,6 +65,8 @@ export function WhatsAppConfig() {
   const [pin, setPin] = useState('');
   const [appSecret, setAppSecret] = useState('');
   const [tokenEdited, setTokenEdited] = useState(false);
+  const [signup, setSignup] = useState<{ appId: string; configId: string } | null>(null);
+  const [ownAppOpen, setOwnAppOpen] = useState(false);
 
   // True once /register has succeeded on Meta's side (timestamp set
   // in the row). When false, the saved config is metadata-only and
@@ -175,6 +178,20 @@ export function WhatsAppConfig() {
     }
     fetchConfig(accountId);
   }, [authLoading, profileLoading, user, accountId, fetchConfig]);
+
+  useEffect(() => {
+    if (!accountId) return;
+    let live = true;
+    fetch('/api/whatsapp/connect')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (live) setSignup(data?.enabled ? { appId: data.appId, configId: data.configId } : null);
+      })
+      .catch(() => {}); // The manual form still works without the button.
+    return () => {
+      live = false;
+    };
+  }, [accountId]);
 
   async function handleSave() {
     if (!phoneNumberId.trim()) {
@@ -382,6 +399,9 @@ export function WhatsAppConfig() {
   }
 
   const showResetBanner = resetReason === 'token_corrupted';
+  const viaMeta = config?.connect_method === 'meta_signup';
+  // Without the button, or for someone already using their own app, nothing changes.
+  const showOwnApp = !signup || ownAppOpen || (Boolean(config) && !viaMeta);
 
   const setupTasks = [
     { id: 'app', done: true }, // Assumed true if they are on this page configuring
@@ -432,6 +452,14 @@ export function WhatsAppConfig() {
               </div>
             </div>
           </Alert>
+        )}
+
+        {signup && (
+          <ConnectWhatsApp
+            settings={signup}
+            config={config}
+            onChange={() => accountId && fetchConfig(accountId)}
+          />
         )}
 
         {/* Connection Status */}
@@ -515,8 +543,10 @@ export function WhatsAppConfig() {
                   <span className="text-red-300">
                     &quot;{lastRegistrationError}&quot;
                   </span>
-                  . Enter (or correct) the 2-step PIN below and click
-                  Save Configuration to retry.
+                  .{' '}
+                  {viaMeta
+                    ? 'Use the Connect with Meta box above to finish.'
+                    : 'Enter (or correct) the 2-step PIN below and click Save Configuration to retry.'}
                 </>
               ) : (
                 <>
@@ -562,6 +592,8 @@ export function WhatsAppConfig() {
           </Alert>
         )}
 
+        {showOwnApp && (
+        <>
         {/* API Credentials */}
         <Card>
           <CardHeader>
@@ -721,8 +753,18 @@ export function WhatsAppConfig() {
           </CardContent>
         </Card>
 
+        </>
+        )}
+
+        {signup && !showOwnApp && (
+          <Button variant="link" className="px-0" onClick={() => setOwnAppOpen(true)}>
+            Use my own Meta app instead
+          </Button>
+        )}
+
         {/* Action Buttons */}
         <div className="flex flex-wrap gap-3">
+          {showOwnApp && (
           <Button
             onClick={handleSave}
             disabled={saving}
@@ -737,6 +779,7 @@ export function WhatsAppConfig() {
               'Save Configuration'
             )}
           </Button>
+          )}
           <Button
             variant="outline"
             onClick={handleTestConnection}
@@ -780,6 +823,7 @@ export function WhatsAppConfig() {
 
       {/* Setup Instructions Sidebar */}
       <div>
+        {showOwnApp && (
         <Card>
           <CardHeader>
             <CardTitle className="text-foreground text-base">Setup Instructions</CardTitle>
@@ -880,6 +924,7 @@ export function WhatsAppConfig() {
             </div>
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
     </SettingsPanel>
