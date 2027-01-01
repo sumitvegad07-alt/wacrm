@@ -73,6 +73,8 @@ You must be an **admin** of the business in Meta.
 
 ## Step 3: Fill in the app details
 
+**Saved on 1 January 2027, except two boxes still empty:** the app icon and the data deletion link.
+
 1. In your app, open **App settings**, then **Basic**.
 2. Fill in these boxes:
 
@@ -106,6 +108,8 @@ The data deletion section is not on the website yet. I have written it, and I wi
 
 ## Step 5: Make the login setup
 
+**Done on 1 January 2027.** Configuration ID: `1866298437761646`. Nothing to do here; the steps are kept as a record.
+
 **Part A: allow OZZO's website**
 1. In the left menu, open **Facebook Login for Business**, then **Settings**. If it is not there, add it from your app's use cases or products.
 2. Switch **on**: Client OAuth login, Web OAuth login, Enforce HTTPS, Embedded browser OAuth login, Strict mode for redirect URIs, and Login with the JavaScript SDK.
@@ -114,19 +118,12 @@ The data deletion section is not on the website yet. I have written it, and I wi
 5. Click **Save changes**.
 
 **Part B: make the configuration**
-1. Open **Facebook Login for Business**, then **Configurations**.
-2. Click **Create configuration**. Do **not** use the ready-made template with "60" in its name. Its access may stop after 60 days.
-3. Name it `OZZO Connect WhatsApp`.
-4. For the login type, choose **WhatsApp Embedded Signup**.
-5. If Meta asks for a version, choose version 4. If it asks for a product, choose **WhatsApp Cloud API** only.
-6. If Meta asks for the token type, choose **System-user access token**. For expiry, choose **Never**.
-7. For permissions, keep only `whatsapp_business_management` and `whatsapp_business_messaging`.
-8. Click **Create**.
-9. Copy the **Configuration ID** and send it to me.
+1. Open **Use cases**, then **Customize** on the WhatsApp one, then **Embedded Signup Builder**.
+2. Under **App Setup**, click **Create configuration**. Do not use the one under Facebook Login for Business: on 1 January 2027 it offered only the "General" type, which is wrong for us and cannot be changed later.
+3. Check the box says access will **never expire**, and lists only `whatsapp_business_management` and `whatsapp_business_messaging`.
+4. Name it `OZZO Connect WhatsApp` and click **Create**.
 
-**If "Never" is not offered:** send me a screenshot before you click Create.
-
-**You can stop here until I finish the button.** Then do Step 6, and after it Step 4.
+**Next:** Step 6, and after it Step 4.
 
 ---
 
@@ -140,7 +137,7 @@ The data deletion section is not on the website yet. I have written it, and I wi
 |---|---|
 | `META_APP_ID` | `1718346530001273` |
 | `META_APP_SECRET` | In Meta: your app > App settings > Basic > App secret > Show. Copy it straight into Vercel |
-| `META_SIGNUP_CONFIG_ID` | The Configuration ID from Step 5 |
+| `META_SIGNUP_CONFIG_ID` | `1866298437761646` |
 | `META_SIGNUP_ACCOUNTS` | `30501611-869f-4a59-8cec-a9763d73ced8` (your own account only) |
 | `META_WEBHOOK_VERIFY_TOKEN` | Any private word you choose |
 
