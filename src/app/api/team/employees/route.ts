@@ -181,7 +181,7 @@ export async function PATCH(req: NextRequest) {
 
     const { data: target } = await supabaseAdmin
       .from("profiles")
-      .select("account_id, account_role")
+      .select("account_id, account_role, user_id, status, employee_role_id")
       .eq("id", id)
       .single();
 
@@ -190,6 +190,23 @@ export async function PATCH(req: NextRequest) {
     }
     if (updates.account_role === "owner" && target.account_role !== "owner") {
       throw new ForbiddenError("Ownership cannot be assigned through this route");
+    }
+
+    // The owner's login belongs to the owner. Another admin may correct a phone
+    // number, but not take the login over or switch it off. Unchanged values are
+    // let through, because the employee form sends all of them on every save.
+    if (target.account_role === "owner" && target.user_id !== ctx.userId) {
+      const changed = (key: string, now: unknown) => key in updates && updates[key] !== now;
+      if (
+        updates.password ||
+        changed("status", target.status) ||
+        changed("account_role", target.account_role) ||
+        changed("employee_role_id", target.employee_role_id) ||
+        updates.web_access === false ||
+        updates.mobile_access === false
+      ) {
+        throw new ForbiddenError("Only the owner can change the owner's password, role or access");
+      }
     }
 
     updates = stripPrivilegeColumns(updates);

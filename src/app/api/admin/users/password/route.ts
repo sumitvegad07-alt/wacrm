@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { toErrorResponse } from "@/lib/auth/account";
-import { requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
+import { ForbiddenError, toErrorResponse } from "@/lib/auth/account";
+import { isFounderEmail, requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
 
 /**
  * POST /api/admin/users/password
@@ -39,12 +39,18 @@ export async function POST(req: NextRequest) {
     // Resolve the auth user behind this profile.
     const { data: profile, error: profileErr } = await admin
       .from("profiles")
-      .select("user_id, email, full_name, account_id")
+      .select("user_id, email, full_name, account_id, is_superadmin")
       .eq("id", profile_id)
       .single();
 
     if (profileErr || !profile?.user_id) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    // Another superadmin's login opens the whole platform, so only the founder
+    // may reset it. Anyone may still reset their own.
+    if (profile.is_superadmin && profile.user_id !== ctx.userId && !isFounderEmail(ctx.email)) {
+      throw new ForbiddenError("Only the platform owner can reset a superadmin's password");
     }
 
     const { error: authErr } = await admin.auth.admin.updateUserById(

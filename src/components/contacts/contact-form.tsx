@@ -547,7 +547,10 @@ export function ContactForm({
         // value typed here is an OVERRIDE and has to be locked or the next area
         // change silently undoes it. Clearing the box unlocks and hands the
         // customer back to the area rule.
+        // Sent only when the box was really changed: sending it on every save
+        // locked the supplier of every customer that was merely edited.
         ...(mappingMode === 'area'
+          && parentId !== ((contact as { parent_id?: string | null } | null | undefined)?.parent_id ?? null)
           ? { parent_id: parentId, parent_locked: parentId != null }
           : {}),
         ...(hasSFA ? { price_list_id: priceListId } : {}),
