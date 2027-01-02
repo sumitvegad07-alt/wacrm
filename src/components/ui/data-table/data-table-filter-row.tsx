@@ -158,7 +158,7 @@ function SelectFilterCell({
    * showing a blank chip.
    */
   const labelFor = (v: string) =>
-    options.find((o) => o.value === v)?.label ?? v;
+    (column.options ?? options).find((o) => o.value === v)?.label ?? v;
   const summary =
     selected.length === 0
       ? null

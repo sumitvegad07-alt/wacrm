@@ -79,6 +79,21 @@ export const PLAN_LABEL: Record<PlanId, string> = {
   SFA_FSM: "SFA + FSM",
 };
 
+/** What each line gives a new customer, in the words of the sign-up page. */
+export const LINE_HIGHLIGHTS: Record<Exclude<ProductLine, AddonLine>, string> = {
+  crm: "CRM: leads, deals, customers, tasks and quotations",
+  wfa: "Field team: attendance, leave, live tracking, expenses and territory",
+  sfa: "Sales: orders, dispatch, payments and outstanding",
+  fsm: "Service: service jobs for your field team",
+};
+
+/** One line per product in the plan, so CRM + WFA never reads as CRM alone. */
+export function planHighlights(plan: PlanId): string[] {
+  return (["crm", "wfa", "sfa", "fsm"] as const)
+    .filter((line) => PLAN_LINES[plan][line])
+    .map((line) => LINE_HIGHLIGHTS[line]);
+}
+
 /** Per-user monthly price in INR (annual base). */
 export const PLAN_PRICE: Record<PlanId, number> = {
   CRM: 100,
@@ -201,6 +216,30 @@ const DEFAULT_OFF: ReadonlySet<ModuleKey> = new Set([
 // distinguishes the new sellable plans from those legacy values.
 export function isNewPlan(raw: unknown): raw is PlanId {
   return typeof raw === "string" && (PLAN_IDS as readonly string[]).includes(raw);
+}
+
+/**
+ * The plan a sign-up link names, however the link was typed.
+ *
+ * The plan code is `CRM_WFA`, but people write what they see: "CRM+WFA". In a
+ * web address `+` means a space, so that link arrived as "CRM WFA", matched no
+ * plan, and the new customer was silently created as CRM only — no attendance,
+ * expenses or territory. So the separator and the order are ignored, and only
+ * the product names count. SFA and FSM already contain WFA, so naming it beside
+ * them changes nothing. Null for anything we do not sell.
+ */
+export function parsePlanParam(raw: unknown): PlanId | null {
+  if (typeof raw !== "string") return null;
+  const joined = raw.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  if (!/^(CRM|WFA|SFA|FSM)+$/.test(joined)) return null;
+  const named = new Set(joined.match(/.{3}/g));
+  if (named.has("SFA") || named.has("FSM")) named.delete("WFA");
+  return (
+    PLAN_IDS.find((id) => {
+      const parts = id.split("_");
+      return parts.length === named.size && parts.every((p) => named.has(p));
+    }) ?? null
+  );
 }
 
 /**

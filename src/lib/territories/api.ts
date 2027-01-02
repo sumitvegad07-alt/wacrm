@@ -4,6 +4,7 @@
 // confirmation payload goes through the SECURITY DEFINER RPCs in migration 102/103.
 
 import { createClient } from '@/lib/supabase/client';
+import { FIRST_SMALL_LEVEL, type DeepTerritory } from './level-filters';
 import type { Territory, TerritoryNode, TerritoryLevel, AssignmentMode } from './types';
 import { normalizeTerritorySettings } from './settings';
 
@@ -35,12 +36,39 @@ export async function getTerritoryRows(
       .eq('account_id', accountId)
       .order('level', { ascending: true })
       .order('name', { ascending: true })
+      // Areas share names, and a page boundary inside a tie can skip a row.
+      .order('id', { ascending: true })
       .range(from, from + PAGE - 1);
     if (!opts.includeArchived) query = query.is('deleted_at', null);
     const { data, error } = await query;
     if (error) throw error;
     const rows = (data ?? []) as Territory[];
     all.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return all;
+}
+
+/** Only the territories below City, each with its parent's name. A few dozen
+ *  rows, where the whole tree is over a thousand before anyone adds an area. */
+export async function getSmallTerritories(accountId: string): Promise<DeepTerritory[]> {
+  const supabase = createClient();
+  const PAGE = 1000;
+  const all: DeepTerritory[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('territories')
+      .select('id, parent_id, level, name, parent:parent_id(name)')
+      .eq('account_id', accountId)
+      .gte('level', FIRST_SMALL_LEVEL)
+      .is('deleted_at', null)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as unknown as (Omit<DeepTerritory, 'parentName'> & {
+      parent: { name: string } | null;
+    })[];
+    all.push(...rows.map(({ parent, ...r }) => ({ ...r, parentName: parent?.name ?? null })));
     if (rows.length < PAGE) break;
   }
   return all;

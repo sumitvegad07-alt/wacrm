@@ -14,8 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MessageSquare, UsersRound } from "lucide-react";
-import { isNewPlan, PLAN_LABEL } from "@/lib/plans/catalog";
+import { Check, MessageSquare, UsersRound } from "lucide-react";
+import { parsePlanParam, PLAN_LABEL, planHighlights } from "@/lib/plans/catalog";
 
 export default function SignupPage() {
   return (
@@ -30,12 +30,11 @@ function SignupPageInner() {
   const inviteToken = searchParams.get("invite");
 
   // Plan the signup link is selling (?plan=CRM|WFA|CRM_WFA|SFA|CRM_SFA).
-  // Case-insensitive; anything unknown falls back to null, and the DB trigger
-  // then defaults the account to CRM. This is the only thing that decides which
+  // "CRM+WFA" and the like are understood too — see parsePlanParam. Anything
+  // unknown falls back to null, and the DB trigger then defaults the account to CRM. This is the only thing that decides which
   // product lines the new account unlocks. Ignored on invite signups — an
   // invitee joins an existing account and inherits that account's plan.
-  const planParam = (searchParams.get("plan") ?? "").toUpperCase();
-  const plan = !inviteToken && isNewPlan(planParam) ? planParam : null;
+  const plan = inviteToken ? null : parsePlanParam(searchParams.get("plan"));
 
   const [fullName, setFullName] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -144,6 +143,19 @@ function SignupPageInner() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {plan && (
+            <ul
+              aria-label={`Included in ${PLAN_LABEL[plan]}`}
+              className="mb-5 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground"
+            >
+              {planHighlights(plan).map((line) => (
+                <li key={line} className="flex items-start gap-2">
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          )}
           <form onSubmit={handleSignup} className="flex flex-col gap-4">
             {error && (
               <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">

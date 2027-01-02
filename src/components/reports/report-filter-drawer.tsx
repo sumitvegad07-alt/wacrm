@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { DatePickerWithRange } from "@/components/ui/date-range-picker";
 import { AsyncSearchSelect } from "@/components/ui/async-search-select";
+import { territoryOptionFilters } from "@/lib/reports/territory-filter-query";
 import { type ReportDefinition, type ReportFilterDef } from "@/lib/reports/types";
 import { DateRange } from "react-day-picker";
 
@@ -373,12 +374,11 @@ export function ReportFilterDrawer({
                           tableName="territories"
                           displayColumn="name"
                           valueColumn="id"
-                          filterColumn={filterDef.territoryLevel && filterDef.territoryLevel > 1 ? "parent_id" : "level"}
-                          filterValue={
-                            filterDef.territoryLevel && filterDef.territoryLevel > 1 
-                            ? localFilters[`territory_${filterDef.territoryLevel - 1}`] || null // pass parent id
-                            : filterDef.territoryLevel
-                          }
+                          filters={territoryOptionFilters(
+                            filterDef.territoryLevel ?? 1,
+                            (territoryLevels ?? []).filter((l) => l.enabled !== false).map((l) => l.position),
+                            localFilters,
+                          )}
                           value={localFilters[filterDef.key] || ""}
                           onChange={(val) => {
                             const next = { ...localFilters };

@@ -637,12 +637,6 @@ export function ModuleSettingsPanel() {
       // so switching attendance fencing on would not reveal the Attendance
       // Locations link until a full page reload.
       await refreshProfile();
-      
-      // Update localStorage so sidebar immediately responds to Assignment Mode changes
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('wacrm_assignment_mode', assignmentMode);
-        window.dispatchEvent(new Event('wacrm_extra_settings_changed'));
-      }
 
       setToastMsg({
         type: "success",

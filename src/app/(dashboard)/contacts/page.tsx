@@ -72,6 +72,8 @@ import {
 import { PERMISSIONS } from '@/lib/auth/permissions-registry';
 import { extraColumns, type ExtraColumnSpec } from '@/lib/table/extra-columns';
 import { coverageWalk, indexTerritories } from '@/lib/territories/coverage';
+import { getTerritoryRows } from '@/lib/territories/api';
+import { useTerritoryLevelColumns } from '@/hooks/use-territory-level-columns';
 import {
   BUYING_STATUS_BADGE,
   BUYING_STATUS_OPTIONS,
@@ -107,6 +109,8 @@ export default function ContactsPage() {
   // off | manual | beat. Decides whether the Supplied By column exists at all.
   const mappingMode = effectiveMappingMode(account?.settings, hasSFA);
   const territoryEnabled = isModuleEnabled('territory');
+  const territoryLevels = useTerritoryLevelColumns();
+  const { applyFilters: applyLevelFilters, valuesFor: levelValuesFor } = territoryLevels;
 
   const [hierarchy, setHierarchy] = useState<{ enabled: boolean; levels: { position: number; name: string; color?: string }[] }>({ enabled: false, levels: [] });
   
@@ -215,15 +219,21 @@ export default function ContactsPage() {
   }, [accountId, supabase, mappingMode]);
 
   useEffect(() => {
+    if (!accountId) return;
     let alive = true;
     void (async () => {
-      const [{ data: tagsData }, { data: fieldsData }, { data: profilesData }, { data: areaData }, { data: allTerritories }] =
+      const [{ data: tagsData }, { data: fieldsData }, { data: profilesData }, { data: areaData }, allTerritories] =
         await Promise.all([
           supabase.from('tags').select('*').order('name'),
           supabase.from('custom_fields').select('*').eq('module_name', 'contact'),
           supabase.from('profiles').select('id, user_id, full_name'),
           supabase.from('employee_area_assignments').select('employee_id, territory_id'),
-          supabase.from('territories').select('id, parent_id').is('deleted_at', null),
+          // Paged: a new account starts with over 1,000 territories, and a plain
+          // select stops at 1,000 — areas past that had no Assigned Employee.
+          getTerritoryRows(accountId).catch((err) => {
+            console.error('Could not load territories', err);
+            return [];
+          }),
         ]);
       if (!alive) return;
 
@@ -299,7 +309,7 @@ export default function ContactsPage() {
     return () => {
       alive = false;
     };
-  }, [supabase]);
+  }, [supabase, accountId]);
 
   // No fetch. `useAuth` already holds the account-wide `settings` JSONB — it
   // is read on the same row as module_settings when the session loads, so the
@@ -346,6 +356,7 @@ export default function ContactsPage() {
       for (const col of ['area', 'city', 'state', 'country']) {
         q = applyInFilter(q, col, filters[col]);
       }
+      q = applyLevelFilters(q, filters);
       for (const col of ['address', 'pincode']) {
         q = applyTextFilter(q, col, filters[col]);
       }
@@ -398,7 +409,7 @@ export default function ContactsPage() {
     },
     // `refData` matters: the Assigned Employee filter resolves through it, and
     // a stale copy would quietly add no condition at all.
-    [customFields, refData, hasDMS],
+    [customFields, refData, hasDMS, applyLevelFilters],
   );
 
   /** Stable dep: only changes when an ACTIVE cf_* filter's type could change the query. */
@@ -407,7 +418,7 @@ export default function ContactsPage() {
   const table = useServerTable<Record<string, unknown>>({
     tableView,
     buildQuery,
-    deps: [cfKey],
+    deps: [cfKey, territoryLevels.filterKey(filterState)],
   });
 
   const fetchData = table.reload;
@@ -450,6 +461,7 @@ export default function ContactsPage() {
         return {
           ...c,
           ...(c.custom_values ?? {}),
+          ...levelValuesFor(c),
           tags: tagsByContact[c.id] || [],
           _territoryName: c.territory_name ?? null,
           _assignedEmployee:
@@ -459,7 +471,7 @@ export default function ContactsPage() {
             null,
         };
       }),
-    [table.rows, tagsByContact, refData],
+    [table.rows, tagsByContact, refData, levelValuesFor],
   );
 
   const exportAll = useCallback(async () => {
@@ -470,11 +482,11 @@ export default function ContactsPage() {
     return {
       rows: rows.map((r) => {
         const c = r as Record<string, any>;
-        return { ...c, ...(c.custom_values ?? {}), _territoryName: c.territory_name ?? null };
+        return { ...c, ...(c.custom_values ?? {}), ...levelValuesFor(c), _territoryName: c.territory_name ?? null };
       }),
       truncated,
     };
-  }, [supabase, buildQuery, table.search, filterState]);
+  }, [supabase, buildQuery, table.search, filterState, levelValuesFor]);
 
   useEffect(() => {
     fetchData();
@@ -867,13 +879,12 @@ export default function ContactsPage() {
     ...extraColumns<ContactWithData>(CONTACT_EXTRA_COLUMNS),
   ];
 
-  // Territory Master replaces the flat country/state/city/area columns when enabled.
+  // Territory Master adds the chosen territory, plus a column for each level
+  // below City the account uses. City, State and Country stay available from
+  // Manage Columns: the Territory column names only the smallest level, so
+  // without them nobody could list every customer in a city.
   if (territoryEnabled) {
-    for (const geoId of ['area', 'city', 'state', 'country']) {
-      const idx = columns.findIndex((c) => c.id === geoId);
-      if (idx >= 0) columns.splice(idx, 1);
-    }
-    columns.splice(columns.length - 1, 0, {
+    columns.splice(columns.length - 1, 0, ...(territoryLevels.columns as unknown as typeof columns), {
       id: 'territory',
       label: 'Territory',
       type: 'text',

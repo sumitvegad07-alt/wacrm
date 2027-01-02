@@ -28,6 +28,8 @@ interface AsyncSearchSelectProps {
   disabled?: boolean;
   filterColumn?: string;
   filterValue?: any;
+  /** Extra exact conditions; null means "is empty". */
+  filters?: Record<string, string | number | null>;
 }
 
 export function AsyncSearchSelect({
@@ -43,7 +45,9 @@ export function AsyncSearchSelect({
   disabled = false,
   filterColumn,
   filterValue,
+  filters,
 }: AsyncSearchSelectProps) {
+  const filtersKey = JSON.stringify(filters ?? {});
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [options, setOptions] = useState<{ label: string; value: string }[]>([]);
@@ -63,6 +67,10 @@ export function AsyncSearchSelect({
 
       if (filterColumn && filterValue !== undefined && filterValue !== null) {
         query = query.eq(filterColumn, filterValue);
+      }
+
+      for (const [column, wanted] of Object.entries(filters ?? {})) {
+        query = wanted === null ? query.is(column, null) : query.eq(column, wanted);
       }
 
       if (search) {
@@ -96,7 +104,7 @@ export function AsyncSearchSelect({
     if (open) {
       fetchOptions();
     }
-  }, [open, search, tableName, displayColumn, valueColumn]);
+  }, [open, search, tableName, displayColumn, valueColumn, filtersKey]);
 
   // Fetch initial selected value label if we have a value but no options loaded yet
   useEffect(() => {

@@ -43,6 +43,7 @@ import { RowActions } from "@/components/ui/data-table/row-actions";
 import { ColumnDef, FilterState } from "@/components/ui/data-table/data-table-types";
 import { appendCustomFieldColumns, matchesSearchableCustomFields, getVisibleTableColumns } from "@/lib/custom-fields";
 import { isDateInFilter } from "@/lib/date-filters";
+import { useTerritoryLevelColumns } from "@/hooks/use-territory-level-columns";
 import { CustomField } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -68,6 +69,8 @@ const LEAD_EXTRA_COLUMNS: readonly ExtraColumnSpec<Lead>[] = [
 
 export default function LeadsPage() {
   const { account } = useAuth();
+  const territoryLevels = useTerritoryLevelColumns();
+  const { applyFilters: applyLevelFilters, valuesFor: levelValuesFor } = territoryLevels;
   const router = useRouter();
   const searchParams = useSearchParams();
   const [mapPoint, setMapPoint] = useState<MapPoint | null>(null);
@@ -155,6 +158,7 @@ export default function LeadsPage() {
       for (const col of ["company", "area", "city", "state", "country"]) {
         q = applyInFilter(q, col, filters[col]);
       }
+      q = applyLevelFilters(q, filters);
       for (const col of ["contact_person", "phone", "email", "address", "pincode"]) {
         q = applyTextFilter(q, col, filters[col]);
       }
@@ -183,7 +187,7 @@ export default function LeadsPage() {
         ServerTableQuery<Record<string, unknown>>
       >;
     },
-    [account, customFields],
+    [account, customFields, applyLevelFilters],
   );
 
   /** Stable dep: only changes when an ACTIVE cf_* filter's type could change the query. */
@@ -193,7 +197,7 @@ export default function LeadsPage() {
     tableView,
     buildQuery,
     enabled: Boolean(account?.id),
-    deps: [account?.id, cfKey],
+    deps: [account?.id, cfKey, territoryLevels.filterKey(filterState)],
   });
 
   const loadLeads = table.reload;
@@ -221,6 +225,7 @@ export default function LeadsPage() {
         return {
           ...l,
           ...(l.custom_values ?? {}),
+          ...levelValuesFor(l),
           _leadOwner: nameOf(l.owner_id) ?? nameOf(l.user_id),
           _leadCollaborators: (Array.isArray(l.collaborator_ids) ? l.collaborator_ids : [])
             .map((id: string) => nameOf(id))
@@ -228,7 +233,7 @@ export default function LeadsPage() {
             .join(", "),
         } as unknown as Lead;
       }),
-    [table.rows, nameOf],
+    [table.rows, nameOf, levelValuesFor],
   );
 
   const exportAll = useCallback(async () => {
@@ -238,10 +243,10 @@ export default function LeadsPage() {
       filters: filterState,
     });
     return {
-      rows: rows.map((r) => ({ ...(r as object), ...((r as { custom_values?: object }).custom_values ?? {}) })),
+      rows: rows.map((r) => ({ ...(r as object), ...((r as { custom_values?: object }).custom_values ?? {}), ...levelValuesFor(r as Record<string, unknown>) })),
       truncated,
     };
-  }, [buildQuery, table.search, filterState]);
+  }, [buildQuery, table.search, filterState, levelValuesFor]);
 
   useRealtimeRefresh('leads', loadLeads);
 
@@ -449,7 +454,10 @@ export default function LeadsPage() {
     { id: "phone", label: "Phone", type: "text", visibleByDefault: false, render: (l) => <span className="font-mono text-xs">{(l as any).phone || "-"}</span> },
     { id: "email", label: "Email", type: "text", visibleByDefault: false, render: (l) => <span>{(l as any).email || "-"}</span> },
     { id: "address", label: "Address", type: "text", visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).address || "-"}</span> },
-    { id: "area", label: "Area", type: "select", valueSource: { kind: "distinct", module: "lead", column: "area" }, visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).area || "-"}</span> },
+    // Area and Sub Area from Territory Master, when the account uses them. The
+    // typed "Area / Locality" below stays for leads that only have that.
+    ...(territoryLevels.columns as unknown as ColumnDef<Lead>[]),
+    { id: "area", label: "Area / Locality", type: "select", valueSource: { kind: "distinct", module: "lead", column: "area" }, visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).area || "-"}</span> },
     { id: "city", label: "City", type: "select", valueSource: { kind: "distinct", module: "lead", column: "city" }, visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).city || "-"}</span> },
     { id: "state", label: "State", type: "select", valueSource: { kind: "distinct", module: "lead", column: "state" }, visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).state || "-"}</span> },
     { id: "country", label: "Country", type: "select", valueSource: { kind: "distinct", module: "lead", column: "country" }, visibleByDefault: false, render: (l) => <span className="text-sm">{(l as any).country || "-"}</span> },

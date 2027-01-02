@@ -520,12 +520,21 @@ export function LeadForm({ open, onOpenChange, lead, onSaved, asPage = false }: 
                     else if (terr.level === 3) t = terr.name;
                     else if (terr.level === 4) a = terr.name;
                   });
+                  // Moved to a different territory: a level the new one does not
+                  // reach must not keep the old name, or a lead moved from an
+                  // area to its city still reads (and filters) as in that area.
+                  const moved = pathTerritories.length > 0
+                    && pathTerritories[pathTerritories.length - 1].id !== (lead?.territory_id ?? null);
+                  const on = (level: number) =>
+                    territorySettings.levels.some((l) => l.position === level && l.enabled);
+                  const next = (level: number, name: string, old: string) =>
+                    name || (moved && on(level) ? '' : old);
                   setFormData((prev) => ({
                     ...prev,
-                    country: c || prev.country,
-                    state: s || prev.state,
-                    city: t || prev.city,
-                    area: a || prev.area
+                    country: next(1, c, prev.country),
+                    state: next(2, s, prev.state),
+                    city: next(3, t, prev.city),
+                    area: next(4, a, prev.area)
                   }));
                 }}
               />

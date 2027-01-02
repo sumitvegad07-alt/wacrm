@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Link } from "@/components/ui/link";
 import { Check, ArrowRight, Sparkles } from "lucide-react";
+import { parsePlanParam } from "@/lib/plans/catalog";
 
 interface PlanTier {
   name: string;
@@ -171,7 +172,7 @@ export function PricingSection() {
               </div>
 
               <Link
-                href="/signup"
+                href={`/signup?plan=${parsePlanParam(plan.name) ?? ""}`}
                 className={`w-full py-3 px-4 rounded-xl font-bold text-center transition-all mb-6 flex items-center justify-center gap-2 ${
                   plan.buttonVariant === 'default'
                     ? 'bg-blue-500 text-white hover:bg-blue-600 shadow-lg shadow-blue-500/25'

@@ -274,5 +274,11 @@ export function useColumnFilterOptions<T>(
     (source as { column?: string })?.column,
   ]);
 
-  return { options, loading, error, truncated, search, setSearch };
+  // A fixed list is already here, so the search box narrows it on the spot.
+  const needle = search.trim().toLowerCase();
+  const shown = hasOwnOptions
+    ? (column.options ?? []).filter((o) => o.label.toLowerCase().includes(needle))
+    : options;
+
+  return { options: shown, loading, error, truncated, search, setSearch };
 }

@@ -16,7 +16,7 @@
 // with the two keys above.
 // ============================================================
 
-import { isNewPlan, type PlanId } from "@/lib/plans/catalog";
+import { parsePlanParam, type PlanId } from "@/lib/plans/catalog";
 
 export interface SignupInput {
   full_name?: unknown;
@@ -53,13 +53,13 @@ function seats(value: unknown): number | null {
 }
 
 export function buildSignupMetadata(input: SignupInput): SignupMetadata {
-  const plan = text(input.plan).toUpperCase();
+  const plan = parsePlanParam(input.plan);
 
   return {
     full_name: text(input.full_name),
     company_name: text(input.company_name),
     sales_users: seats(input.sales_users),
     phone: text(input.phone),
-    ...(isNewPlan(plan) ? { plan } : {}),
+    ...(plan ? { plan } : {}),
   };
 }
