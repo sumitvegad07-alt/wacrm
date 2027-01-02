@@ -222,3 +222,77 @@ export function eligibleParents<
     return c.hierarchy_level < child.hierarchy_level;
   });
 }
+
+// ── Suppliers and the areas they supply ─────────────────────
+// "By area" mapping needs to know who holds each level in an area. That was a
+// second job on another screen after the distributor was already created with a
+// level and an area. These let the customer form, and one button on the Mapping
+// screen, answer it from what is already known.
+
+export type AreaHolder = { territory_id: string; hierarchy_level: number; parent_contact_id: string };
+type AreaNode = { id: string; parent_id: string | null };
+
+/** The bottom level supplies nobody. */
+export function suppliesOthers(level: number | null, levels: readonly { position: number }[]): boolean {
+  return level != null && levels.some((l) => l.position > level);
+}
+
+/** An area and everything above it, nearest first. */
+export function areaAndAbove<T extends AreaNode>(id: string | null, byId: ReadonlyMap<string, T>): T[] {
+  const out: T[] = [];
+  for (let cur = id ? byId.get(id) : undefined; cur && out.length < 8; cur = cur.parent_id ? byId.get(cur.parent_id) : undefined) {
+    out.push(cur);
+  }
+  return out;
+}
+
+/**
+ * The areas this customer should supply once the form is saved.
+ *
+ * `choice` is what the admin picked: an area, null for none, undefined when the
+ * box was not touched. Untouched, a NEW supplier takes their own area, but only
+ * when nobody supplies it yet: a second holder makes every customer below wait
+ * for a choice, so that is never done without being asked.
+ */
+export function supplyAreasAfterSave(i: {
+  isNew: boolean;
+  supplies: boolean;
+  level: number | null;
+  originalLevel: number | null;
+  territoryId: string | null;
+  originalTerritoryId: string | null;
+  current: readonly string[];
+  ownAreaTaken: boolean;
+  choice: string | null | undefined;
+}): string[] {
+  const levelChanged = i.level !== i.originalLevel;
+  if (!i.supplies) return levelChanged ? [] : [...i.current];
+  if (i.choice !== undefined) return i.choice ? [i.choice] : [];
+  if (i.current.length === 1 && i.territoryId && i.current[0] === i.originalTerritoryId) return [i.territoryId];
+  if (i.current.length > 0) return [...i.current];
+  return (i.isNew || levelChanged) && i.territoryId && !i.ownAreaTaken ? [i.territoryId] : [];
+}
+
+/**
+ * Suppliers that supply no area yet and can take their own without changing
+ * anybody's supplier: no other customer holds that level there or above it.
+ */
+export function suppliersWithoutArea<
+  C extends { id: string; hierarchy_level: number | null; territory_id: string | null },
+>(
+  customers: readonly C[],
+  holders: readonly AreaHolder[],
+  levels: readonly { position: number }[],
+  byId: ReadonlyMap<string, AreaNode>,
+): C[] {
+  const placed = new Set(holders.map((h) => h.parent_contact_id));
+  const held = new Set(holders.map((h) => `${h.territory_id}:${h.hierarchy_level}`));
+  return customers.filter(
+    (c) =>
+      suppliesOthers(c.hierarchy_level, levels) &&
+      !placed.has(c.id) &&
+      c.territory_id != null &&
+      byId.has(c.territory_id) &&
+      !areaAndAbove(c.territory_id, byId).some((t) => held.has(`${t.id}:${c.hierarchy_level}`)),
+  );
+}

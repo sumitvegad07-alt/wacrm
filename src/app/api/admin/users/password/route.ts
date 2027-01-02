@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ForbiddenError, toErrorResponse } from "@/lib/auth/account";
+import { mayResetPassword } from "@/lib/auth/login-protection";
 import { isFounderEmail, requireSuperadmin, serviceClient } from "@/lib/auth/superadmin";
 
 /**
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
 
     // Another superadmin's login opens the whole platform, so only the founder
     // may reset it. Anyone may still reset their own.
-    if (profile.is_superadmin && profile.user_id !== ctx.userId && !isFounderEmail(ctx.email)) {
+    if (!mayResetPassword(profile, { userId: ctx.userId, isFounder: isFounderEmail(ctx.email) })) {
       throw new ForbiddenError("Only the platform owner can reset a superadmin's password");
     }
 

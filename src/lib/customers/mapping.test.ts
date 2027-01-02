@@ -11,6 +11,9 @@ import {
   readMappingMode,
   readSetupStatus,
   remapRpcFor,
+  suppliersWithoutArea,
+  suppliesOthers,
+  supplyAreasAfterSave,
 } from './mapping';
 
 // ---------------------------------------------------------------------------
@@ -221,5 +224,50 @@ describe('setup status', () => {
 
   test('string counts from PostgREST jsonb are coerced', () => {
     expect(readSetupStatus({ total: '39', no_level: '9' })).toMatchObject({ total: 39, no_level: 9 });
+  });
+});
+
+describe('the area a supplier supplies', () => {
+  const base = {
+    isNew: true, supplies: true, level: 1, originalLevel: null, territoryId: 'area', originalTerritoryId: null,
+    current: [] as string[], ownAreaTaken: false, choice: undefined as string | null | undefined,
+  };
+  const edit = { ...base, isNew: false, originalLevel: 1, originalTerritoryId: 'area' };
+
+  test('a new distributor supplies their own area without a second screen', () => {
+    expect(supplyAreasAfterSave(base)).toEqual(['area']);
+  });
+  test('but never joins an area that already has a supplier unless asked', () => {
+    expect(supplyAreasAfterSave({ ...base, ownAreaTaken: true })).toEqual([]);
+    expect(supplyAreasAfterSave({ ...base, ownAreaTaken: true, choice: 'area' })).toEqual(['area']);
+  });
+  test('a customer who supplies nobody gets no area', () => {
+    expect(supplyAreasAfterSave({ ...base, supplies: false, level: 2 })).toEqual([]);
+  });
+  test('editing something else changes nothing', () => {
+    expect(supplyAreasAfterSave(edit)).toEqual([]);
+    expect(supplyAreasAfterSave({ ...edit, current: ['city'] })).toEqual(['city']);
+    expect(supplyAreasAfterSave({ ...edit, current: ['a', 'b'] })).toEqual(['a', 'b']);
+    expect(supplyAreasAfterSave({ ...edit, supplies: false, current: ['a'] })).toEqual(['a']);
+  });
+  test('moving to another area moves what they supply', () => {
+    expect(supplyAreasAfterSave({ ...edit, current: ['area'], territoryId: 'new' })).toEqual(['new']);
+  });
+  test('"No area yet" is respected', () => {
+    expect(supplyAreasAfterSave({ ...edit, current: ['area'], choice: null })).toEqual([]);
+  });
+  test('the bottom level supplies nobody', () => {
+    const levels = [{ position: 1 }, { position: 2 }];
+    expect([1, 2, null].map((l) => suppliesOthers(l, levels))).toEqual([true, false, false]);
+  });
+  test('the one-click setup only fills gaps', () => {
+    const byId = new Map([
+      { id: 'city', parent_id: null }, { id: 'a1', parent_id: 'city' }, { id: 'other', parent_id: null },
+    ].map((t) => [t.id, t]));
+    const levels = [{ position: 1 }, { position: 2 }];
+    const cust = (id: string, hierarchy_level: number | null, territory_id: string | null) => ({ id, hierarchy_level, territory_id });
+    const all = [cust('held', 1, 'city'), cust('under', 1, 'a1'), cust('free', 1, 'other'), cust('dealer', 2, 'other'), cust('none', 1, null)];
+    const holders = [{ territory_id: 'city', hierarchy_level: 1, parent_contact_id: 'held' }];
+    expect(suppliersWithoutArea(all, holders, levels, byId).map((c) => c.id)).toEqual(['free']);
   });
 });

@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import {
   readMappingMode,
   readSetupStatus,
+  suppliersWithoutArea,
   type MappingMode,
   type SecondarySalesSetup,
 } from "@/lib/customers/mapping";
@@ -187,14 +188,13 @@ export default function CustomerMappingPage() {
       // Paged explicitly: a raw select silently caps at 1,000 rows, and a
       // half-read customer list here would quietly under-report who is
       // unmapped — the number this screen exists to show.
-      const pageAll = async <T,>(table: string, cols: string): Promise<T[]> => {
+      // Ordered, or two pages may repeat a row and miss another.
+      const pageAll = async <T,>(table: string, cols: string, orderBy = ["id"]): Promise<T[]> => {
         const out: T[] = [];
         for (let from = 0; ; from += 1000) {
-          const { data, error } = await supabase
-            .from(table)
-            .select(cols)
-            .eq("account_id", accountId)
-            .range(from, from + 999);
+          let q = supabase.from(table).select(cols).eq("account_id", accountId);
+          for (const col of orderBy) q = q.order(col);
+          const { data, error } = await q.range(from, from + 999);
           if (error) throw error;
           const batch = (data ?? []) as T[];
           out.push(...batch);
@@ -223,6 +223,7 @@ export default function CustomerMappingPage() {
           pageAll<ChannelRow>(
             "customer_channel_parents",
             "territory_id, hierarchy_level, parent_contact_id",
+            ["territory_id", "hierarchy_level", "parent_contact_id"],
           ).catch(() => {
             if (active) setMigrationMissing(true);
             return [] as ChannelRow[];
@@ -303,6 +304,35 @@ export default function CustomerMappingPage() {
       } else {
         toast.error(errorMessage(err, "Could not save that."));
       }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Suppliers that were created but never told which area they supply. */
+  const unplaced = useMemo(
+    () => suppliersWithoutArea(customers, channel, levels, territoryById),
+    [customers, channel, levels, territoryById],
+  );
+
+  async function placeInOwnAreas() {
+    if (!accountId || unplaced.length === 0) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("customer_channel_parents").upsert(
+        unplaced.map((c) => ({
+          account_id: accountId,
+          territory_id: c.territory_id,
+          hierarchy_level: c.hierarchy_level,
+          parent_contact_id: c.id,
+        })),
+        { onConflict: "territory_id,hierarchy_level,parent_contact_id" },
+      );
+      if (error) throw error;
+      refreshAll();
+      toast.success(`${unplaced.length} supplier${unplaced.length === 1 ? "" : "s"} added to their own area.`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not save that."));
     } finally {
       setSaving(false);
     }
@@ -622,6 +652,19 @@ export default function CustomerMappingPage() {
                   guessed — look for <em>Needs a choice</em>.
                 </p>
               </div>
+
+              {unplaced.length > 0 && !migrationMissing && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+                  <p className="text-body">
+                    {unplaced.length === 1
+                      ? `${labelOf(unplaced[0])} does not supply any area yet.`
+                      : `${unplaced.length} suppliers do not supply any area yet: ${unplaced.slice(0, 3).map(labelOf).join(", ")}${unplaced.length > 3 ? " and more" : ""}.`}
+                  </p>
+                  <Button type="button" size="sm" disabled={saving} onClick={() => void placeInOwnAreas()}>
+                    {unplaced.length === 1 ? "Use their own area" : "Use each one's own area"}
+                  </Button>
+                </div>
+              )}
 
               <Input
                 value={areaQuery}

@@ -8,11 +8,16 @@ import {
   canEditParentByHand,
   eligibleParents,
   effectiveMappingMode,
+  areaAndAbove,
+  suppliesOthers,
+  supplyAreasAfterSave,
+  type AreaHolder,
   type MappingMode,
 } from '@/lib/customers/mapping';
 
 /** Just enough of a customer to offer them as a supplier. */
 type ParentCandidate = { id: string; company: string | null; name: string | null; hierarchy_level: number | null };
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';
 import { getCurrencySymbol } from '@/lib/currency';
 import { PERMISSIONS } from '@/lib/auth/permissions-registry';
 import { toast } from 'sonner';
@@ -110,7 +115,7 @@ export function ContactForm({
       onSaved();
     }
   };
-  const { accountId, user, isModuleEnabled, hasPermission, defaultCurrency, hasSFA, account } = useAuth();
+  const { accountId, user, isModuleEnabled, hasPermission, defaultCurrency, hasSFA, account, canEditSettings } = useAuth();
   // These three fields decide what a customer owes, so the database refuses to change
   // them without the matching permission. Mirror that here rather than letting someone
   // fill in a value that will be rejected on save.
@@ -189,6 +194,10 @@ export function ContactForm({
   const [buyingStatusReason, setBuyingStatusReason] = useState('');
   const [originalBuyingStatus, setOriginalBuyingStatus] = useState<BuyingStatus>('yet_to_buy');
   const [parentCandidates, setParentCandidates] = useState<ParentCandidate[]>([]);
+  // By-area mapping: who supplies which area. null = not loaded (or not an
+  // admin, who alone may change it), and then the form leaves it alone.
+  const [areaHolders, setAreaHolders] = useState<AreaHolder[] | null>(null);
+  const [supplyChoice, setSupplyChoice] = useState<string | null | undefined>(undefined);
 
   // Assignment Mode config
   const [assignmentMode, setAssignmentMode] = useState<'area' | 'direct'>('area');
@@ -208,6 +217,32 @@ export function ContactForm({
   // getAccountTerritorySettings), not the stale top-level settings.assignment_mode.
   const isAreaWise = territorySettings.assignment_mode !== 'direct';
   const buyingStatusOn = isBuyingStatusEnabled(account?.settings);
+
+  // "Supplies this area": asked here, so that a new distributor does not have to
+  // be set up a second time on the Mapping screen.
+  const territoryById = useMemo(() => new Map(territoryRows.map((t) => [t.id, t])), [territoryRows]);
+  const originalLevel = contact?.hierarchy_level ?? null;
+  const currentSupplyAreas = (areaHolders ?? [])
+    .filter((h) => h.parent_contact_id === contact?.id)
+    .map((h) => h.territory_id);
+  const otherSuppliersOf = (areaId: string | null) =>
+    (areaHolders ?? [])
+      .filter((h) => h.territory_id === areaId && h.hierarchy_level === hierarchyLevel && h.parent_contact_id !== contact?.id)
+      .map((h) => parentCandidates.find((p) => p.id === h.parent_contact_id))
+      .filter((p): p is ParentCandidate => !!p);
+  const supplies = suppliesOthers(hierarchyLevel, hierarchy.levels);
+  const showSupplyArea = areaHolders != null && hierarchy.enabled && supplies && showTerritoryCascade;
+  const supplyAreas = supplyAreasAfterSave({
+    isNew: !isEdit,
+    supplies,
+    level: hierarchyLevel,
+    originalLevel,
+    territoryId,
+    originalTerritoryId: (contact as { territory_id?: string | null } | null | undefined)?.territory_id ?? null,
+    current: currentSupplyAreas,
+    ownAreaTaken: otherSuppliersOf(territoryId).length > 0,
+    choice: supplyChoice,
+  });
 
   // When Territory Master is enabled, the flat country/state/city/area system
   // fields are replaced by the Territory picker — hide them from the shared
@@ -319,6 +354,8 @@ export function ContactForm({
       fetchCustomFields().finally(() => setFieldsLoaded(true));
       fetchSettingsConfig();
       fetchTerritoryData();
+      setSupplyChoice(undefined);
+      setAreaHolders(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, contact, accountId]);
@@ -353,13 +390,32 @@ export function ContactForm({
     const mode = effectiveMappingMode(acctRes.data?.settings, hasSFA);
     setMappingMode(mode);
     if (mode !== 'off') {
-      const { data: cands } = await supabase
-        .from('contacts')
-        .select('id, company, name, hierarchy_level')
-        .eq('account_id', accountId)
-        .neq('is_active', false)
-        .order('company');
-      setParentCandidates((cands ?? []) as ParentCandidate[]);
+      const [cands, held] = await Promise.all([
+        fetchAllRows<ParentCandidate>((from, to) =>
+          supabase
+            .from('contacts')
+            .select('id, company, name, hierarchy_level')
+            .eq('account_id', accountId)
+            .neq('is_active', false)
+            .order('company')
+            .order('id')
+            .range(from, to),
+        ),
+        mode === 'area' && canEditSettings
+          ? fetchAllRows<AreaHolder>((from, to) =>
+              supabase
+                .from('customer_channel_parents')
+                .select('territory_id, hierarchy_level, parent_contact_id')
+                .eq('account_id', accountId)
+                .order('territory_id')
+                .order('hierarchy_level')
+                .order('parent_contact_id')
+                .range(from, to),
+            )
+          : null,
+      ]);
+      setParentCandidates(cands.rows);
+      setAreaHolders(held && !held.error ? held.rows : null);
     }
     // Price Lists (v5) are an SFA-line feature; only load them there.
     if (hasSFA) {
@@ -612,6 +668,39 @@ export function ContactForm({
       }
 
       await Promise.all(parallel);
+
+      // Which areas this customer supplies. After the customer itself, because
+      // the database checks that the level matches. A new level drops the old
+      // areas, so all of them are written again at the new one.
+      if (areaHolders != null && hierarchy.enabled) {
+        const levelChanged = hierarchyLevel !== originalLevel;
+        const gone = levelChanged ? currentSupplyAreas : currentSupplyAreas.filter((id) => !supplyAreas.includes(id));
+        const added = levelChanged ? supplyAreas : supplyAreas.filter((id) => !currentSupplyAreas.includes(id));
+        let areaError: unknown = null;
+        if (gone.length > 0) {
+          const { error } = await supabase
+            .from('customer_channel_parents')
+            .delete()
+            .eq('parent_contact_id', contactId)
+            .in('territory_id', gone);
+          areaError = error;
+        }
+        if (!areaError && added.length > 0 && hierarchyLevel != null) {
+          const { error } = await supabase.from('customer_channel_parents').upsert(
+            added.map((id) => ({
+              account_id: accountId,
+              territory_id: id,
+              hierarchy_level: hierarchyLevel,
+              parent_contact_id: contactId,
+            })),
+            { onConflict: 'territory_id,hierarchy_level,parent_contact_id' },
+          );
+          areaError = error;
+        }
+        if (areaError) {
+          toast.error(errorMessage(areaError, 'Customer saved, but the area they supply was not. Set it on Customer mapping.'));
+        }
+      }
 
       // Buying Status goes through its own RPC, never the UPDATE above: the
       // status, the lock and who set it when have to be recorded in one breath,
@@ -906,6 +995,43 @@ export function ContactForm({
                   </div>
                 )}
 
+                {showSupplyArea && (
+                  <div className="space-y-1">
+                    <Label htmlFor="cf-supplies-area">Supplies Area</Label>
+                    {supplyAreas.length > 1 ? (
+                      <p className="text-body">
+                        Supplies {supplyAreas.length} areas. Change them on Customer mapping.
+                      </p>
+                    ) : (
+                      <>
+                        <select
+                          id="cf-supplies-area"
+                          value={supplyAreas[0] ?? ''}
+                          onChange={(e) => setSupplyChoice(e.target.value || null)}
+                          className="h-control w-full rounded-md border border-border bg-background px-3 text-body"
+                        >
+                          <option value="">No area yet</option>
+                          {[
+                            ...areaAndAbove(territoryId, territoryById),
+                            ...supplyAreas.flatMap((id) => territoryById.get(id) ?? []),
+                          ]
+                            .filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i)
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>{t.name}</option>
+                            ))}
+                        </select>
+                        <p className="text-caption text-muted-foreground">
+                          {!territoryId
+                            ? 'Choose the territory below first.'
+                            : otherSuppliersOf(supplyAreas[0] ?? territoryId).length > 0
+                              ? `${otherSuppliersOf(supplyAreas[0] ?? territoryId).map((p) => p.company || p.name || 'Unnamed').join(', ')} already supplies this area. With more than one supplier, customers there wait for you to choose on Customer mapping.`
+                              : 'Customers one level below, in this area, are supplied by this customer automatically.'}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {/* Only when editing. A brand-new customer has no orders, so the
                     database would say "Yet to Buy" anyway — and setting it here
                     would LOCK that guess, stopping the first real order from
@@ -965,7 +1091,10 @@ export function ContactForm({
                 rows={territoryRows}
                 settings={territorySettings}
                 value={territoryId}
-                onChange={setTerritoryId}
+                onChange={(id) => {
+                  setTerritoryId(id);
+                  setSupplyChoice(undefined);
+                }}
                 onPathResolve={(pathTerritories) => {
                   let c = '', s = '', t = '', a = '';
                   pathTerritories.forEach(terr => {
