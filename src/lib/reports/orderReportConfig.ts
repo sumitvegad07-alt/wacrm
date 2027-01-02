@@ -1,4 +1,5 @@
 import type { ReportDefinition } from './types';
+import { ORDER_STATUSES } from '@/lib/orders/statuses';
 
 /**
  * Order Report.
@@ -105,6 +106,8 @@ export const orderReportConfig: ReportDefinition = {
       { label: 'Primary', value: 'primary' },
       { label: 'Secondary', value: 'secondary' },
     ]},
+    { key: 'status', label: 'Order Status', type: 'select', section: 'SALES TYPE',
+      options: ORDER_STATUSES.map((s) => ({ label: s, value: s })) },
     { key: 'country', label: 'Country', type: 'territory', section: 'AREA', territoryLevel: 1 },
     { key: 'state', label: 'State', type: 'territory', section: 'AREA', territoryLevel: 2 },
     { key: 'city', label: 'City', type: 'territory', section: 'AREA', territoryLevel: 3 },

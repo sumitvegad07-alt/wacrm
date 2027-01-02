@@ -29,20 +29,21 @@ const kpiCardSource = () =>
   );
 
 describe("the Target report declares which measures may be unmeasurable", () => {
-  it("flags both achievement measures and nothing else", () => {
+  it("flags the target and both achievement measures, and nothing else", () => {
     const flagged = targetReportConfig.measures
       .filter((m) => m.nullMeansUnmeasured)
       .map((m) => m.key)
       .sort();
 
-    expect(flagged).toEqual(["achieved_value", "achievement_pct"]);
+    expect(flagged).toEqual(["achieved_value", "achievement_pct", "target_value"]);
   });
 
   it("does not flag the measures that are counted straight off the targets", () => {
-    // target_value, target_count and achieved_count come from the targets
-    // table itself. A null there WOULD be an empty sum, and 0 is the honest
+    // target_count and achieved_count come from the targets table itself.
+    // target_value left this list when rupees and visits stopped being added
+    // together: null there means "mixed units, no single total". A null here WOULD be an empty sum, and 0 is the honest
     // answer -- flagging them would turn an empty month into an alarm.
-    for (const key of ["target_value", "target_count"]) {
+    for (const key of ["target_count"]) {
       const m = targetReportConfig.measures.find((x) => x.key === key);
       expect(m, `${key} is missing from the config`).toBeDefined();
       expect(m!.nullMeansUnmeasured ?? false).toBe(false);

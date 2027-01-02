@@ -1588,6 +1588,10 @@ made every figure for that day meaningless.
 shift left open, with `end_reason = 'auto_midnight'`. Sessions started **today** are skipped, so
 a rep working past midnight is never cut off mid-shift by a job that runs late.
 
+**Night shifts are left open** (2027-01-08): a rep whose assigned shift ends next morning is closed
+three hours after that shift ends, by `close_finished_night_shifts()` (hourly). The phone follows the
+same rule in `src/lib/location/open-session.ts`.
+
 The database records an end time; **the UI deliberately shows `--`**, because the rep did not
 punch out at midnight — we stopped counting, and printing 00:00 would put a time in an
 attendance record that never happened. Two consequences are handled explicitly:
@@ -3729,6 +3733,9 @@ Also in this pass:
 as `dsr_report_module_rpc` + `dsr_report_registry` +
 `dsr_payment_collected_excludes_cancelled`). Engine detail in
 `docs/report-engine.md` §5k.
+
+**Since 2027-01-08** `payment_collected` is Approved + Pending by payment date, leave counts only when
+Approved, and cancelled or rejected orders are not sales in any report unless Order Status is asked for.
 
 **The suite's only cross-module report.** One row per employee, each column drawn
 from a different module, so a manager reads one line and knows what a rep did

@@ -1,5 +1,6 @@
 'use client';
 
+import { fireAutomation } from '@/lib/automations/fire-from-browser';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -252,6 +253,7 @@ export function ContactDetailView({
       if (!error) {
         setContactTagIds((prev) => [...prev, tagId]);
         onUpdated();
+        fireAutomation('tag_added', contactId, { tag_id: tagId });
       }
     }
     setSavingTags(false);

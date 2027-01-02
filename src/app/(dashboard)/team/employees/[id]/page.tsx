@@ -248,6 +248,7 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
 
       const updates: any = {
         full_name: form.full_name.trim(),
+        email: form.email.trim(),
         employee_code: form.employee_code.trim() || null,
         mobile: form.mobile.trim() || null,
         department: form.department.trim() || null,
@@ -318,8 +319,12 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
   // badge fell through to the amber default and the buttons wrote statuses nothing else reads.
   const handleDeviceStatusChange = async (deviceId: string, status: 'active' | 'inactive' | 'rejected' | 'pending') => {
     try {
-      const { error } = await supabase.from("employee_devices").update({ status }).eq("id", deviceId);
+      const { data: saved, error } = await supabase.from("employee_devices").update({ status }).eq("id", deviceId).select("id");
       if (error) throw error;
+      if (!saved?.length) {
+        toast.error("Not changed. You need the Approve Devices right.");
+        return;
+      }
       toast.success(`Device ${status}`);
       fetchEmployeeData();
     } catch (err: any) {

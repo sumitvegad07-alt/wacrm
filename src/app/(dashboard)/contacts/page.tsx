@@ -364,7 +364,7 @@ export default function ContactsPage() {
       q = applyRangeFilter(q, 'credit_limit', filters.credit_limit);
       q = applyRangeFilter(q, 'credit_days', filters.credit_days);
       q = applyRangeFilter(q, 'opening_balance', filters.opening_balance);
-      q = applyRangeFilter(q, 'outstanding_amount', filters.outstanding_amount);
+      q = applyRangeFilter(q, 'outstanding_balance', filters.outstanding_amount);
       q = applyTextFilter(q, 'territory_name', filters.territory);
       q = applyDateFilter(q, 'created_at', filters.created_at);
       q = applyCustomFieldFilters(q, filters, customFields);
@@ -855,7 +855,7 @@ export default function ContactsPage() {
         return (
           <RowActions
             isInactive={inactive}
-            onEdit={() => openEditForm(contact)}
+            onEdit={hasPermission(PERMISSIONS.CRM.EDIT_CONTACTS) ? () => openEditForm(contact) : undefined}
             onDelete={() => confirmDelete(contact)}
             onReactivate={() => handleReactivate(contact)}
             deleteTitle="Move to Inactive"
@@ -932,7 +932,7 @@ export default function ContactsPage() {
         type: "range",
         visibleByDefault: false,
         render: (contact) => {
-          const val = (contact as any).outstanding_amount ?? (contact as any).opening_balance;
+          const val = (contact as any).outstanding_balance;
           if (val == null) return <span className="text-muted-foreground">-</span>;
           // Uses the shared formatter — this column previously rendered a raw number
           // ("10000") in the one place a rep scans to see who owes money.

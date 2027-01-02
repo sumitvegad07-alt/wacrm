@@ -1,5 +1,6 @@
 "use client";
 
+import { fireAutomation } from "@/lib/automations/fire-from-browser";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -800,6 +801,12 @@ export function MessageThread({
       }
 
       onAssignChange(conversation.id, agentId);
+      if (agentId) {
+        fireAutomation("conversation_assigned", conversation.contact_id, {
+          conversation_id: conversation.id,
+          agent_id: agentId,
+        });
+      }
     },
     [conversation, onAssignChange],
   );

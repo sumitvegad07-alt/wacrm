@@ -23,6 +23,8 @@ interface ReportTableProps {
    *  value of the first dimension — see lib/reports/subtotals.ts for why this is
    *  opt-in rather than automatic on any two-dimension table. */
   showSubtotals?: boolean;
+  /** More rows exist than `data` holds, so the footer adds up this page only. */
+  partial?: boolean;
 }
 
 const CUSTOMER_LEVEL_MAP: Record<string, string> = {
@@ -32,7 +34,7 @@ const CUSTOMER_LEVEL_MAP: Record<string, string> = {
   '4': 'Direct',
 };
 
-export function ReportTable({ data, config, reportState, defaultCurrency, onSort, showSubtotals }: ReportTableProps) {
+export function ReportTable({ data, config, reportState, defaultCurrency, onSort, showSubtotals, partial }: ReportTableProps) {
   // Determine visible columns: selected dimensions + selected measures
   const visibleColumns = useMemo(() => {
     const dimCols = reportState.dimensions.map(dKey => {
@@ -139,7 +141,7 @@ export function ReportTable({ data, config, reportState, defaultCurrency, onSort
 
   const renderTotalCell = (col: Record<string, unknown>, index: number) => {
     if (col.type === 'dimension') {
-      if (index === 0) return <span className="font-extrabold text-primary text-sm uppercase tracking-wider">Total</span>;
+      if (index === 0) return <span className="font-extrabold text-primary text-sm uppercase tracking-wider">{partial ? "Page total" : "Total"}</span>;
       return null;
     }
 

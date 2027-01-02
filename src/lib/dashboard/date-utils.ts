@@ -84,6 +84,14 @@ export function accountTimezone(settings: unknown): string {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : DEFAULT_ACCOUNT_TIMEZONE
 }
 
+/** Minutes since midnight on the wall clock of `timezone`. */
+export function minutesOfDay(timezone: string, at: Date = new Date()): number {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(at).split(':').map(Number)
+  return h * 60 + m
+}
+
 /** How far ahead of UTC `timezone` is at `at`, in milliseconds. */
 function zoneOffsetMs(timezone: string, at: Date): number {
   const fields = new Intl.DateTimeFormat('en-US', {

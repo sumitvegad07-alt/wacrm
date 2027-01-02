@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -68,6 +69,40 @@ const INSERT_BATCH_SIZE = 200;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Everyone holding any of these tags, past the 1,000-row cap. Throws if it cannot tell. */
+async function contactIdsWithTags(
+  supabase: ReturnType<typeof createClient>,
+  tagIds: string[],
+): Promise<Set<string>> {
+  const res = await fetchAllRows<{ contact_id: string }>((from, to) =>
+    supabase.from('contact_tags').select('contact_id').in('tag_id', tagIds)
+      .order('contact_id').order('tag_id').range(from, to));
+  if (res.error) throw new Error(`Failed to fetch contact tags: ${res.error}`);
+  return new Set(res.rows.map((r) => r.contact_id));
+}
+
+/**
+ * Send one group, waiting when the server says "too fast" (429) instead of
+ * marking those customers failed. Nothing was sent for a 429, so asking again
+ * cannot message anybody twice.
+ */
+export async function postWhenAllowed(
+  url: string,
+  body: unknown,
+  wait: (ms: number) => Promise<unknown> = sleep,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.status !== 429 || attempt >= 5) return res;
+    const seconds = Number(res.headers.get('Retry-After'));
+    await wait(Math.min(Math.max(seconds || 15, 1), 60) * 1000);
+  }
 }
 
 interface BroadcastApiResult {
@@ -159,32 +194,24 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     let contacts: Contact[] = [];
 
     if (audience.type === 'all') {
-      const { data, error } = await supabase.from('contacts').select('*');
-      if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
-      contacts = data ?? [];
+      const all = await fetchAllRows<Contact>((from, to) =>
+        supabase.from('contacts').select('*').or('is_active.is.null,is_active.eq.true').order('id').range(from, to));
+      if (all.error) throw new Error(`Failed to fetch contacts: ${all.error}`);
+      contacts = all.rows;
     } else if (
       audience.type === 'tags' &&
       audience.tagIds &&
       audience.tagIds.length > 0
     ) {
-      const { data: contactTags, error: tagError } = await supabase
-        .from('contact_tags')
-        .select('contact_id')
-        .in('tag_id', audience.tagIds);
-
-      if (tagError)
-        throw new Error(`Failed to fetch contact tags: ${tagError.message}`);
-
-      if (contactTags && contactTags.length > 0) {
-        const uniqueContactIds = [
-          ...new Set(contactTags.map((ct) => ct.contact_id)),
-        ];
+      const ids = [...(await contactIdsWithTags(supabase, audience.tagIds))];
+      // In groups: hundreds of ids in one address are refused by the server.
+      for (let i = 0; i < ids.length; i += INSERT_BATCH_SIZE) {
         const { data, error } = await supabase
           .from('contacts')
           .select('*')
-          .in('id', uniqueContactIds);
+          .in('id', ids.slice(i, i + INSERT_BATCH_SIZE));
         if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
-        contacts = data ?? [];
+        contacts.push(...((data ?? []) as Contact[]).filter((c) => (c as { is_active?: boolean | null }).is_active !== false));
       }
     } else if (audience.type === 'custom_field' && audience.customField) {
       contacts = await resolveCustomFieldAudience(supabase, audience.customField);
@@ -195,11 +222,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     // Apply exclude tags (works across all contact-derived audience
     // types). CSV contacts are synthetic so exclusion doesn't apply.
     if (audience.excludeTagIds && audience.excludeTagIds.length > 0) {
-      const { data: excludeRows } = await supabase
-        .from('contact_tags')
-        .select('contact_id')
-        .in('tag_id', audience.excludeTagIds);
-      const excludedIds = new Set((excludeRows ?? []).map((r) => r.contact_id));
+      // A failed lookup stops the broadcast: sending to people who were to be
+      // left out cannot be taken back.
+      const excludedIds = await contactIdsWithTags(supabase, audience.excludeTagIds);
       contacts = contacts.filter((c) => !excludedIds.has(c.id));
     }
 
@@ -475,14 +500,10 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         if (apiRecipients.length === 0) continue;
 
         try {
-          const res = await fetch('/api/whatsapp/broadcast', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              recipients: apiRecipients,
-              template_name: payload.template.name,
-              template_language: payload.template.language ?? 'en_US',
-            }),
+          const res = await postWhenAllowed('/api/whatsapp/broadcast', {
+            recipients: apiRecipients,
+            template_name: payload.template.name,
+            template_language: payload.template.language ?? 'en_US',
           });
 
           const data = await res.json();

@@ -129,7 +129,10 @@ export function SfaAnalytics() {
               ) : (
                 <>
                   <MetricCard title="Sales Orders" value={data.kpis.salesOrders.toLocaleString()} icon={ShoppingCart} />
-                  <MetricCard title="Total Order Value" value={money(data.kpis.orderValue)} icon={DollarSign} />
+                  <MetricCard title="Total Order Value" value={money(data.kpis.orderValue)} icon={DollarSign}
+                    subtitle={data.kpis.secondaryValue > 0 && data.kpis.primaryValue > 0
+                      ? `Primary ${money(data.kpis.primaryValue)} · Secondary ${money(data.kpis.secondaryValue)}`
+                      : undefined} />
                   <MetricCard title="Total Sales Value" value={money(data.kpis.salesValue)} icon={TrendingUp} />
                   <MetricCard title="Payment Collection" value={money(data.kpis.paymentCollection)} icon={Banknote} />
                   <MetricCard title="Unique Customers Ordered" value={data.kpis.uniqueCustomersOrdered.toLocaleString()} icon={Users} />

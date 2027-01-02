@@ -201,15 +201,21 @@ export function ExpenseTypesSettings() {
     
     if (savedId) {
       // Save Rate Tiers
-      await supabase.from('expense_rate_tiers').delete().eq('expense_type_id', savedId);
-      if (payload.enable_rate_tiers && rateTiers.length > 0) {
+      const { error: clearErr } = await supabase.from('expense_rate_tiers').delete().eq('expense_type_id', savedId);
+      let tierErr = clearErr;
+      if (!tierErr && payload.enable_rate_tiers && rateTiers.length > 0) {
         const tiersToInsert = rateTiers.map(t => ({
           expense_type_id: savedId,
           employee_role_id: t.employee_role_id || null,
           default_amount: parseFloat(t.default_amount) || 0,
           rate_per_km: parseFloat(t.rate_per_km) || 0,
         }));
-        await supabase.from('expense_rate_tiers').insert(tiersToInsert);
+        ({ error: tierErr } = await supabase.from('expense_rate_tiers').insert(tiersToInsert));
+      }
+      if (tierErr) {
+        toast.error(`The expense type is saved, but its rates are not: ${tierErr.message}`);
+        setSaving(false);
+        return;
       }
     }
 

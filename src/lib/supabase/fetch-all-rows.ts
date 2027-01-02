@@ -30,6 +30,9 @@
  * ────────────────────────────────────────────────────────────────────────────
  */
 
+/** A whole team's GPS points for a day or more: see `parallel` and `max` below. */
+export const TEAM_POINTS = { parallel: 6, max: 300_000 } as const;
+
 /** PostgREST's per-request maximum on this project. */
 export const PAGE = 1000;
 
@@ -47,27 +50,35 @@ export interface PageResult<T> {
 
 /**
  * @param page builds one request for the half-open range [from, to].
+ * `parallel` asks for that many pages at once, for a whole team's GPS points.
  * The query MUST carry a deterministic `.order(...)`; without one PostgREST may
  * return overlapping or missing rows between pages.
  */
 export async function fetchAllRows<T>(
   page: (from: number, to: number) => PromiseLike<PageResult<T>>,
-  { chunk = PAGE, max = MAX_ROWS }: { chunk?: number; max?: number } = {},
+  { chunk = PAGE, max = MAX_ROWS, parallel = 1 }: { chunk?: number; max?: number; parallel?: number } = {},
 ): Promise<{ rows: T[]; truncated: boolean; error: string | null }> {
   const size = Math.min(chunk, PAGE);
   const rows: T[] = [];
   let from = 0;
 
   for (;;) {
-    const res = await page(from, from + size - 1);
-    if (res.error) return { rows, truncated: false, error: res.error.message };
+    // The first page goes alone, as most answers fit in it; then `parallel` at a time.
+    const count = from === 0 ? 1 : Math.max(1, parallel);
+    const pages = await Promise.all(
+      Array.from({ length: count }, (_, i) => page(from + i * size, from + (i + 1) * size - 1)),
+    );
+    for (const res of pages) {
+      if (res.error) return { rows, truncated: false, error: res.error.message };
 
-    const batch = res.data ?? [];
-    rows.push(...batch);
+      const batch = res.data ?? [];
+      // Not push(...batch): one call per row keeps a large answer off the stack.
+      for (const row of batch) rows.push(row);
 
-    // A short batch means the server has no more rows for this filter.
-    if (batch.length < size) return { rows, truncated: false, error: null };
-    if (rows.length >= max) return { rows: rows.slice(0, max), truncated: true, error: null };
-    from += size;
+      // A short batch means the server has no more rows for this filter.
+      if (batch.length < size) return { rows, truncated: false, error: null };
+      if (rows.length >= max) return { rows: rows.slice(0, max), truncated: true, error: null };
+    }
+    from += size * count;
   }
 }

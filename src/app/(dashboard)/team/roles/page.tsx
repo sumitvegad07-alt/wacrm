@@ -218,13 +218,17 @@ export default function RolesPage() {
 
     if (selectedRole) {
       // Update
-      const { error } = await supabase
+      const { data: saved, error } = await supabase
         .from("employee_roles")
         .update(payload)
-        .eq("id", selectedRole.id);
+        .eq("id", selectedRole.id)
+        .select("id");
 
       if (error) {
         toast.error(error.message);
+      } else if (!saved?.length) {
+        // No error and no row: the database refused the change quietly.
+        toast.error("Not saved. You cannot change your own role or a Full Access role.");
       } else {
         toast.success("Role updated successfully");
         fetchRoles();

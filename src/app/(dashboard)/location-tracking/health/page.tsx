@@ -15,6 +15,7 @@ import { ChevronRight, HeartPulse, AlertTriangle, UserCheck, MoonStar, Search } 
 import { computeAgentHealth, LOW_COVERAGE_PCT, type AgentHealth } from "@/lib/location/tracking-health";
 import { ISSUE_CATALOG } from "@/lib/location/tracking-issues";
 import { normalizeTrackingSettings } from "@/lib/location/tracking-window";
+import { fetchAllRows, TEAM_POINTS } from "@/lib/supabase/fetch-all-rows";
 import { liveStaffOnly } from "@/lib/team/live-staff";
 import { computeFilteredDistanceKm, isTrustworthyPing } from "@/lib/location/distance";
 import { useAuth } from "@/hooks/use-auth";
@@ -123,40 +124,43 @@ export default function TrackingHealthPage() {
 
     const [
       { data: profilesRaw },
-      { data: sessions },
-      { data: pings },
-      { data: events },
-      { data: snaps },
+      { rows: sessions },
+      { rows: pings },
+      { rows: events },
+      { rows: snaps },
       { data: devices },
     ] = await Promise.all([
       // Show the admin-created role, never the internal account_role/role values.
       // `status` as well, so deactivated people can be dropped below.
       supabase.from("profiles").select("id, user_id, full_name, employee_roles(name), status"),
-      supabase
+      fetchAllRows<any>((from, to) => supabase
         .from("tracking_sessions")
         .select("user_id, started_at, ended_at, end_reason")
         .gte("started_at", isoStart)
-        .lte("started_at", isoEnd),
-      supabase
+        .lte("started_at", isoEnd)
+        .order("started_at").order("id").range(from, to), TEAM_POINTS),
+      fetchAllRows<any>((from, to) => supabase
         .from("location_pings")
         // lat/lng/accuracy_m are needed for distance and the accuracy score, which the old
         // Track Report computed separately.
-        .select("user_id, recorded_at, battery_pct, is_mocked, lat, lng, accuracy_m")
+        .select("user_id, recorded_at, battery_pct, is_mocked, lat, lng, accuracy_m, source")
         .gte("recorded_at", isoStart)
-        .lte("recorded_at", isoEnd),
-      supabase
+        .lte("recorded_at", isoEnd)
+        .order("recorded_at").order("id").range(from, to), TEAM_POINTS),
+      fetchAllRows<any>((from, to) => supabase
         .from("tracking_events")
         .select("user_id, event_type, recorded_at")
         .gte("recorded_at", isoStart)
-        .lte("recorded_at", isoEnd),
-      supabase
+        .lte("recorded_at", isoEnd)
+        .order("recorded_at").order("id").range(from, to), TEAM_POINTS),
+      fetchAllRows<any>((from, to) => supabase
         .from("device_health_snapshots")
         .select(
           "user_id, recorded_at, bg_location_permission, battery_optimization_on, low_power_mode, location_services_on, app_version",
         )
         .gte("recorded_at", isoStart)
         .lte("recorded_at", isoEnd)
-        .order("recorded_at", { ascending: false }),
+        .order("recorded_at", { ascending: false }).order("id").range(from, to), TEAM_POINTS),
       supabase.from("employee_devices").select("profile_id, status"),
     ]);
 

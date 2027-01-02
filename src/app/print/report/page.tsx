@@ -60,6 +60,7 @@ function ReportPrintInner() {
   const def = getReportByModule(moduleName);
 
   const [rows, setRows] = useState<Row[]>([]);
+  const [totals, setTotals] = useState<Row | null>(null);
   const [accountName, setAccountName] = useState('Report');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +77,15 @@ function ReportPrintInner() {
             if (acct?.name) setAccountName(acct.name);
           }
         }
-        const data = await executeReport(
-          execModule, dims, measures, filters, sortColumn, sortDirection, 5000, 0,
-        );
+        // The cards are asked for on their own, as on screen: adding up the rows
+        // counted a customer once for every salesman who sold to them.
+        const [data, sums] = await Promise.all([
+          executeReport(execModule, dims, measures, filters, sortColumn, sortDirection, 5000, 0),
+          def.kpis.length
+            ? executeReport(execModule, [], def.kpis, filters, undefined, 'asc', 1, 0).catch(() => null)
+            : null,
+        ]);
+        setTotals(((sums as Row[] | null) ?? [])[0] ?? null);
         setRows((data as Row[]) || []);
       } catch (e: unknown) {
         setError(errorMessage(e, 'Failed to run report'));
@@ -103,6 +110,7 @@ function ReportPrintInner() {
   const dimLabel = (k: string) => def.dimensions.find((d) => d.key === k)?.label ?? k;
   const fmt = (k: string, v: Row[string]): string => {
     const m = measureDef(k);
+    if (v == null && m?.nullMeansUnmeasured) return '—';
     if (v == null || v === '') return m ? (m.type === 'currency' ? '₹0' : '0') : '—';
     if (!m) return String(v);
     const n = Number(v);
@@ -113,9 +121,7 @@ function ReportPrintInner() {
 
   const kpis = def.kpis.map((k) => {
     const m = measureDef(k);
-    const additive = m && m.type !== 'percent' && m.additive !== false;
-    const total = additive ? rows.reduce((s, r) => s + Number(r[k] ?? 0), 0) : null;
-    return { label: m?.label ?? k, value: total == null ? '—' : fmt(k, total) };
+    return { label: m?.label ?? k, value: totals ? fmt(k, totals[k]) : '—' };
   });
 
   const activeFilterLabels = Object.keys(filters)

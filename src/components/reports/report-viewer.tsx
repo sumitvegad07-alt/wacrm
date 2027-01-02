@@ -1,5 +1,6 @@
 "use client";
 
+import { exportRows } from "@/lib/reports/export-rows";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 // No static `import * as XLSX` here on purpose. SheetJS is ~430 KB and every
@@ -483,54 +484,7 @@ export function ReportViewer({ config }: ReportViewerProps) {
         return;
       }
 
-      const formattedExportData = exportData.map((row: any) => {
-        const newRow: any = { ...row };
-        Object.keys(newRow).forEach(k => {
-          const measureDef = config.measures.find(m => m.key === k || m.label === k);
-          if (measureDef) {
-            const val = Number(newRow[k]) || 0;
-            if (measureDef.type === 'currency') {
-              // format currency for export
-              newRow[k] = new Intl.NumberFormat('en-US', {
-                style: 'currency',
-                currency: defaultCurrency || 'INR',
-                currencyDisplay: 'symbol',
-              }).format(val);
-            } else if (measureDef.type === 'percent') {
-              newRow[k] = `${val.toFixed(2)}%`;
-            }
-          }
-        });
-        return newRow;
-      });
-
-      // Calculate and append Totals row
-      const totalsRow: any = {};
-      const keys = Object.keys(formattedExportData[0] || {});
-      keys.forEach((k, index) => {
-        if (index === 0) {
-          totalsRow[k] = "Total";
-        } else {
-          const measureDef = config.measures.find(m => m.key === k || m.label === k);
-          if (measureDef) {
-            const sum = exportData.reduce((acc: number, row: any) => acc + (Number(row[k]) || 0), 0);
-            if (measureDef.type === 'currency') {
-              totalsRow[k] = new Intl.NumberFormat('en-US', {
-                style: 'currency',
-                currency: defaultCurrency || 'INR',
-                currencyDisplay: 'symbol',
-              }).format(sum);
-            } else if (measureDef.type === 'percent') {
-              totalsRow[k] = `${sum.toFixed(2)}%`; // naive sum of percents
-            } else {
-              totalsRow[k] = sum.toString();
-            }
-          } else {
-            totalsRow[k] = "";
-          }
-        }
-      });
-      formattedExportData.push(totalsRow);
+      const formattedExportData = exportRows(exportData as Record<string, unknown>[], config.measures);
 
       if (format === 'csv') {
         const keys = Object.keys(formattedExportData[0]);
@@ -957,6 +911,7 @@ export function ReportViewer({ config }: ReportViewerProps) {
                   config={config} 
                   reportState={reportState} 
                   defaultCurrency={defaultCurrency}
+                  partial={hasMore || page > 1}
                   showSubtotals={config.tabConfigs?.find(t => t.key === activeTab)?.showSubtotals}
                   onSort={(column, direction) => {
                     setReportState(s => ({ ...s, sortColumn: column, sortDirection: direction }));

@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useDataScope } from "@/hooks/use-data-scope";
 import { useRefreshOnReturnKey } from "@/hooks/use-refresh-on-return";
 import { formatCurrency } from "@/lib/currency";
+import { fetchAllRows, TEAM_POINTS } from "@/lib/supabase/fetch-all-rows";
 import { MapPin, Users, Battery, Activity, Receipt, CalendarClock } from "lucide-react";
 
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -63,21 +64,24 @@ export function WorkforceSection() {
     // Latest position per visible agent for the live map.
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
-    let mapQuery = db
-      .from("location_pings")
-      .select("user_id, lat, lng, battery_pct, is_mocked, recorded_at")
-      .eq("account_id", accountId)
-      .gte("recorded_at", todayStart.toISOString());
-    mapQuery = scope.apply(mapQuery, "user_id");
+    const mapQuery = fetchAllRows<any>((from, to) =>
+      scope.apply(
+        db
+          .from("location_pings")
+          .select("user_id, lat, lng, battery_pct, is_mocked, recorded_at")
+          .eq("account_id", accountId)
+          .gte("recorded_at", todayStart.toISOString()),
+        "user_id",
+      ).order("recorded_at").order("id").range(from, to), TEAM_POINTS);
 
     void (async () => {
-      const { data: pings } = await mapQuery;
+      const { rows: pings } = await mapQuery;
       const { data: profiles } = await db.from("profiles").select("user_id, full_name");
       if (!alive) return;
       const nameOf = new Map((profiles ?? []).map((p) => [p.user_id, p.full_name]));
 
       const latestByUser = new Map<string, any>();
-      for (const p of (pings ?? []) as any[]) {
+      for (const p of pings) {
         if (!p.lat || !p.lng) continue;
         const prev = latestByUser.get(p.user_id);
         if (!prev || new Date(p.recorded_at) > new Date(prev.recorded_at)) {

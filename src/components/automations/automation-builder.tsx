@@ -126,7 +126,7 @@ const TRIGGER_OPTIONS: { value: AutomationTriggerType; label: string; hint: stri
   { value: "new_contact_created", label: "New Contact Created", hint: "When a contact is auto-created from an incoming message" },
   { value: "conversation_assigned", label: "Conversation Assigned", hint: "When assigned to an agent" },
   { value: "tag_added", label: "Tag Added", hint: "When a tag is added to a contact" },
-  { value: "time_based", label: "Time-Based", hint: "On a recurring schedule" },
+  { value: "time_based", label: "Time-Based", hint: "Not running yet: no schedule starts these" },
 ]
 
 function cid(): string {
@@ -663,7 +663,7 @@ function TriggerCard({
                 onChange={(e) => onTypeChange(e.target.value as AutomationTriggerType)}
                 className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
-                {TRIGGER_OPTIONS.map((o) => (
+                {TRIGGER_OPTIONS.filter((o) => o.value !== "time_based" || type === "time_based").map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
                   </option>

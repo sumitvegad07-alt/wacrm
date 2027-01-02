@@ -347,10 +347,12 @@ export default function ContactDetailsPage() {
             <MessageSquare className="size-4" />
             Message
           </Button>
-          <Button onClick={() => setEditOpen(true)} className="gap-2">
-            <Pencil className="size-4" />
-            Edit
-          </Button>
+          {hasPermission(PERMISSIONS.CRM.EDIT_CONTACTS) && (
+            <Button onClick={() => setEditOpen(true)} className="gap-2">
+              <Pencil className="size-4" />
+              Edit
+            </Button>
+          )}
         </>
       }
     >

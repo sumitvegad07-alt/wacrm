@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows, TEAM_POINTS } from "@/lib/supabase/fetch-all-rows";
 import { useState, useMemo, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -206,11 +207,12 @@ export default function UserAttendancePage() {
     endOfMonth.setDate(0);
     endOfMonth.setHours(23, 59, 59, 999);
 
-    const { data: monthSessions } = await supabase
+    const { rows: monthSessions } = await fetchAllRows<any>((from, to) => supabase
       .from('tracking_sessions')
       .select('*')
       .gte('started_at', startOfMonth.toISOString())
-      .lte('started_at', endOfMonth.toISOString());
+      .lte('started_at', endOfMonth.toISOString())
+      .order('started_at').order('id').range(from, to), TEAM_POINTS);
 
     const startOfDay = new Date(selectedDate);
     startOfDay.setHours(0, 0, 0, 0);
@@ -302,13 +304,13 @@ export default function UserAttendancePage() {
     // still have the coordinates, just labelled 'auto', so fall back to the session's first and
     // last point, which is exactly what a punch-in and punch-out ping are.
     const sessionIds = dailySessions.map(s => s.id);
-    const { data: punchPings } = sessionIds.length
-      ? await supabase
+    const { rows: punchPings } = sessionIds.length
+      ? await fetchAllRows<any>((from, to) => supabase
           .from('location_pings')
           .select('session_id, lat, lng, source, recorded_at')
           .in('session_id', sessionIds)
-          .order('recorded_at', { ascending: true })
-      : { data: [] as any[] };
+          .order('recorded_at', { ascending: true }).order('id').range(from, to), TEAM_POINTS)
+      : { rows: [] as any[] };
 
     // The fold, and the "is this really a punch-out?" rule, live in
     // src/lib/location/punch-points.ts so they can be tested without a page.
@@ -353,7 +355,9 @@ export default function UserAttendancePage() {
         dateKey: dayKey,
         multiShiftEnabled: multiShift,
         assignments: byProfile.get(p.id) ?? [],
-        settings: shiftSettings,
+        // The person's own week underneath, as the rollup does, so a shift that
+        // sets no days of its own keeps their holiday list's weekly offs.
+        settings: { ...shiftSettings, working_days: calendar.workingDays },
         accountMaxExtra: DEFAULT_MAX_EXTRA_MINUTES_PER_DAY,
         profileHolidayListId: null,
       });
@@ -363,7 +367,7 @@ export default function UserAttendancePage() {
         settings: dayRules,
         // The shift's own weekly offs win when it declares them; otherwise the
         // employee's calendar, exactly as resolveShiftFor layers them.
-        workingDays: dayRules.working_days ?? calendar.workingDays,
+        workingDays: dayRules.working_days,
         leave: leaveByKey.get(`${p.id}|${dayKey}`) ?? null,
         holidayName: calendar.holidays.get(dayKey) ?? null,
       });
@@ -559,8 +563,10 @@ export default function UserAttendancePage() {
           name: p.full_name || "Unknown",
           workingDays: calendar.workingDays,
           holidays: calendar.holidays,
+          assignments: byProfile.get(p.id) ?? [],
         };
       }),
+      multiShiftEnabled: multiShift,
       sessions: (monthSessions ?? []) as RollupSession[],
       leave: approvedLeave,
       settings: shiftSettings,

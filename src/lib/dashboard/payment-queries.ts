@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OutstandingConfig } from '@/lib/payments/outstanding-config'
+import { RECORDED_STATUSES } from '@/lib/payments/statuses'
 import { callAggregateRpc, num } from './aggregate-rpc'
 import { customerName } from '@/lib/names/party-name'
 import {
   DEFAULT_ACCOUNT_TIMEZONE,
-  startOfAccountDay,
+  accountDayKey,
   startOfAccountMonth,
   startOfPreviousAccountMonth,
 } from './date-utils'
@@ -15,9 +16,7 @@ import {
 // (Outstanding/overdue/credit calcs below take the account's own rule instead —
 // see OutstandingConfig. `config` is required on those three so a caller cannot
 // quietly fall back to a different rule than the rest of the app shows.)
-const RECORDED_STATUSES = ['Approved', 'Pending'] as const;
-
-const RECORDED = RECORDED_STATUSES as unknown as string[];
+const RECORDED = RECORDED_STATUSES;
 
 // ---------------------------------------------------------------------------
 // Every total on this board is now summed by the database, not by the browser.
@@ -69,14 +68,15 @@ export async function fetchTodaysCollection(
   const totals = await collectionTotals(supabase, accountId);
   if (totals) return num(totals.today);
 
-  const today = startOfAccountDay(timezone);
+  const today = accountDayKey(timezone);
 
   const { data } = await supabase
     .from('payments')
     .select('amount, verified_amount')
     .eq('account_id', accountId)
     .in('status', RECORDED)
-    .gte('created_at', today.toISOString());
+    .gte('payment_date', today)
+    .lte('payment_date', today);
 
   return (data || []).reduce((sum, p) => sum + (p.verified_amount ?? p.amount), 0);
 }
@@ -91,8 +91,8 @@ export async function fetchMonthlyCollection(
     return { current: num(totals.month_current), previous: num(totals.month_previous) };
   }
 
-  const startOfCurrentMonth = startOfAccountMonth(timezone);
-  const startOfPreviousMonth = startOfPreviousAccountMonth(timezone);
+  const startOfCurrentMonth = accountDayKey(timezone, startOfAccountMonth(timezone));
+  const startOfPreviousMonth = accountDayKey(timezone, startOfPreviousAccountMonth(timezone));
 
   const [currentData, previousData] = await Promise.all([
     supabase
@@ -100,14 +100,14 @@ export async function fetchMonthlyCollection(
       .select('amount, verified_amount')
       .eq('account_id', accountId)
       .in('status', RECORDED)
-      .gte('created_at', startOfCurrentMonth.toISOString()),
+      .gte('payment_date', startOfCurrentMonth),
     supabase
       .from('payments')
       .select('amount, verified_amount')
       .eq('account_id', accountId)
       .in('status', RECORDED)
-      .gte('created_at', startOfPreviousMonth.toISOString())
-      .lt('created_at', startOfCurrentMonth.toISOString())
+      .gte('payment_date', startOfPreviousMonth)
+      .lt('payment_date', startOfCurrentMonth)
   ]);
 
   const current = (currentData.data || []).reduce((sum, p) => sum + (p.verified_amount ?? p.amount), 0);

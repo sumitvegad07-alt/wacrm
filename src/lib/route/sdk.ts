@@ -642,6 +642,11 @@ export function createRouteSdk(supabase: SupabaseClient, opts: RouteSdkOptions =
     });
   }
 
+  /** Remove one planner row by id: a one-day route or a cover. */
+  async function plannerRemove(assignmentId: string): Promise<{ ok: boolean }> {
+    return executor.runRpc('route_planner_remove', { p_assignment_id: assignmentId });
+  }
+
   async function plannerClear(assigneeId: string, dayOfWeek: IsoDayOfWeek): Promise<{ ok: boolean }> {
     return executor.runRpc('route_planner_clear', { p_assignee_id: assigneeId, p_day_of_week: dayOfWeek });
   }
@@ -738,6 +743,7 @@ export function createRouteSdk(supabase: SupabaseClient, opts: RouteSdkOptions =
     // planner
     plannerSet,
     plannerClear,
+    plannerRemove,
     plannerMove,
     // execution
     startExecution,

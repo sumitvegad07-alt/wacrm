@@ -15,6 +15,7 @@ import type {
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
+import { accountTimezone, minutesOfDay } from '@/lib/dashboard/date-utils'
 import { engineSendText, engineSendTemplate } from './meta-send'
 import { findOrCreateConversation } from '@/lib/whatsapp/conversations'
 import { errorMessage as toErrorMessage } from '@/lib/errors/message';
@@ -635,8 +636,14 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       // (supports over-midnight ranges like "18:00-09:00").
       const [from, to] = (cfg.operand ?? '').split('-')
       if (!from || !to) return false
-      const now = new Date()
-      const mins = now.getHours() * 60 + now.getMinutes()
+      // The company's clock. The server runs on UTC, five and a half hours
+      // behind India, so "10:00-18:00" used to mean 15:30-23:30.
+      const { data: acct } = await supabaseAdmin()
+        .from('accounts')
+        .select('settings')
+        .eq('id', args.automation.account_id)
+        .maybeSingle()
+      const mins = minutesOfDay(accountTimezone((acct as { settings?: unknown } | null)?.settings))
       const parse = (s: string) => {
         const [h, m] = s.split(':').map(Number)
         return (h || 0) * 60 + (m || 0)

@@ -1,7 +1,8 @@
-import { takesOverOwner } from "@/lib/auth/login-protection";
+import { staffEditRefusal, takesOverOwner } from "@/lib/auth/login-protection";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { ForbiddenError, requireRole, toErrorResponse } from "@/lib/auth/account";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { ForbiddenError, getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
+import { hasMinRole } from "@/lib/auth/roles";
 import { serviceRoleKey } from "@/lib/supabase/service-role-key";
 import { countSeatUsage, seatLimitReachedMessage } from "@/lib/billing/seats";
 
@@ -15,6 +16,32 @@ function stripPrivilegeColumns(updates: Record<string, unknown>) {
   const clean = { ...updates };
   for (const col of PRIVILEGE_COLUMNS) delete clean[col];
   return clean;
+}
+
+/** An admin, or a person whose role holds Manage Employees. */
+async function requireStaffEditor() {
+  const ctx = await getCurrentAccount();
+  if (hasMinRole(ctx.role, "admin")) return { ...ctx, isAdmin: true };
+  const { data: allowed } = await ctx.supabase.rpc("has_permission", {
+    p_user_id: ctx.userId,
+    p_account_id: ctx.accountId,
+    p_key: "manage_employees",
+  });
+  if (allowed !== true) throw new ForbiddenError("You need the Manage Employees right");
+  return { ...ctx, isAdmin: false };
+}
+
+/** Does this role belong to the account, and is it Full Access? */
+async function roleInfo(db: SupabaseClient, roleId: unknown, accountId: string) {
+  if (!roleId) return { fullAccess: false };
+  const { data } = await db
+    .from("employee_roles")
+    .select("permissions")
+    .eq("id", roleId)
+    .eq("account_id", accountId)
+    .maybeSingle();
+  if (!data) throw new ForbiddenError("This role does not belong to your company");
+  return { fullAccess: (data.permissions as { all?: unknown } | null)?.all === true };
 }
 
 export async function POST(req: NextRequest) {
@@ -38,7 +65,7 @@ export async function POST(req: NextRequest) {
 
     // The caller must be an admin of the account they are creating a user in.
     // Without this, an unauthenticated request could mint a login in any tenant.
-    const ctx = await requireRole("admin");
+    const ctx = await requireStaffEditor();
     if (ctx.accountId !== account_id) {
       throw new ForbiddenError("Cannot create an employee in another account");
     }
@@ -61,6 +88,11 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_URL,
       serviceRoleKey()!
     );
+
+    const role = await roleInfo(supabaseAdmin, employee_role_id, account_id);
+    if (!ctx.isAdmin && (role.fullAccess || account_role !== "agent")) {
+      throw new ForbiddenError("Only an admin can add a person with Full Access");
+    }
 
     // Fetch the account to get user_count limit
     const { data: acct, error: acctErr } = await supabaseAdmin
@@ -166,7 +198,7 @@ export async function PATCH(req: NextRequest) {
     // The caller must be an admin of the same account as the target profile.
     // Previously this route applied any `updates` to any `id` with no auth at
     // all, so a bare request could set is_superadmin or reset any password.
-    const ctx = await requireRole("admin");
+    const ctx = await requireStaffEditor();
 
     if (!serviceRoleKey() || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
       return NextResponse.json(
@@ -182,7 +214,7 @@ export async function PATCH(req: NextRequest) {
 
     const { data: target } = await supabaseAdmin
       .from("profiles")
-      .select("account_id, account_role, user_id, status, employee_role_id")
+      .select("account_id, account_role, user_id, status, employee_role_id, email")
       .eq("id", id)
       .single();
 
@@ -197,10 +229,38 @@ export async function PATCH(req: NextRequest) {
     // number, but not take the login over or switch it off. Unchanged values are
     // let through, because the employee form sends all of them on every save.
     if (takesOverOwner(target, updates, ctx.userId)) {
-      throw new ForbiddenError("Only the owner can change the owner's password, role or access");
+      throw new ForbiddenError("Only the owner can change the owner's email, password, role or access");
+    }
+
+    const changesRole =
+      "employee_role_id" in updates && (updates.employee_role_id || null) !== target.employee_role_id;
+    const role = changesRole
+      ? await roleInfo(supabaseAdmin, updates.employee_role_id, ctx.accountId)
+      : { fullAccess: false };
+    if (!ctx.isAdmin) {
+      const refusal = staffEditRefusal(target, updates, ctx.userId, role.fullAccess);
+      if (refusal) throw new ForbiddenError(refusal);
     }
 
     updates = stripPrivilegeColumns(updates);
+
+    // The email is the login, so both places change together. Before this only
+    // the profile changed and the person could not sign in with the new address.
+    if ("email" in updates) {
+      const email = String(updates.email ?? "").trim().toLowerCase();
+      if (!email || email === (target.email ?? "").toLowerCase()) {
+        delete updates.email;
+      } else {
+        const { error: emailError } = await supabaseAdmin.auth.admin.updateUserById(
+          target.user_id,
+          { email, email_confirm: true },
+        );
+        if (emailError) {
+          return NextResponse.json({ error: emailError.message }, { status: 400 });
+        }
+        updates.email = email;
+      }
+    }
 
     // If password is being updated, we need to update the Auth user
     if (updates.password) {
@@ -238,7 +298,7 @@ export async function PATCH(req: NextRequest) {
 
       if (error) {
         console.error("Profile update error:", error);
-        return NextResponse.json({ error: error.message }, { status: 400 });
+        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
       }
       return NextResponse.json({ success: true, profile: updatedProfile });
     }

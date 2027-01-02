@@ -58,7 +58,8 @@ export default function AnnouncementsPage() {
     const { data, error } = await supabase
       .from("tenant_announcements")
       .select("*")
-      .eq("account_id", accountId)
+      // OZZO's own announcements belong to no account.
+      .or(`account_id.eq.${accountId},account_id.is.null`)
       .order("created_at", { ascending: false })
       .limit(REFERENCE_ROW_CAP);
 
@@ -194,6 +195,7 @@ export default function AnnouncementsPage() {
         type: "text",
         render: (row) => (
           <RowActions
+            disabled={!row.account_id}
             isInactive={row.is_active === false}
             onEdit={() => router.push(`/announcements/${row.id}/edit`)}
             onDelete={() => setDeleteId(row.id)}

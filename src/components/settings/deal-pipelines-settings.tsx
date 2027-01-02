@@ -125,12 +125,12 @@ export function DealPipelinesSettings() {
   };
 
   const handleDeletePipeline = async (id: string, name: string) => {
-    if (!(await confirm({ title: `Delete the "${name}" pipeline?`, description: "Every deal in this pipeline is deleted with it. This cannot be undone.", confirmLabel: "Delete", variant: "danger" }))) {
+    if (!(await confirm({ title: `Delete the "${name}" pipeline?`, description: "Only an empty pipeline can be deleted. Move its deals to another pipeline first.", confirmLabel: "Delete", variant: "danger" }))) {
       return;
     }
     const { error } = await supabase.from("pipelines").delete().eq("id", id);
     if (error) {
-      toast.error("Failed to delete pipeline");
+      toast.error(error.code === "23001" ? error.message : "Failed to delete pipeline");
       return;
     }
     toast.success("Pipeline deleted");

@@ -5,10 +5,10 @@ import type { ReportDefinition } from './types';
  *
  * The grain is ONE TARGET: one person, one measure, one period. Grouping by
  * Employee therefore sums every target that person holds, which is what an
- * admin wants from a per-person view — but it is only meaningful because
- * `achievement_pct` is computed from the GROUP's totals in SQL, not averaged
- * from each row's percent (two targets at 50% and 150% average to 100% while
- * the group is nowhere near it).
+ * admin wants from a per-person view, as long as they are the same measure.
+ * `achievement_pct` is then computed from the GROUP's totals in SQL. When a
+ * group mixes measures (rupees and visits) there is no honest sum: Target and
+ * Achieved print a dash and the percent is the average of each target's own.
  *
  * `achieved_value` comes from target_achieved(), which re-enters execute_report
  * with the target's own module, measure and filters. So this report, the
@@ -38,7 +38,7 @@ export const targetReportConfig: ReportDefinition = {
   ],
 
   measures: [
-    { key: 'target_value', label: 'Target', type: 'number' },
+    { key: 'target_value', label: 'Target', type: 'number', nullMeansUnmeasured: true },
     // nullMeansUnmeasured on BOTH achievement measures. The SQL behind them
     // propagates NULL deliberately -- target_achieved() answers NULL when the
     // nested report could not run, which is a different answer from zero --

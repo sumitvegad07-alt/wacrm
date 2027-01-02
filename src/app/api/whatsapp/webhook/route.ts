@@ -748,14 +748,14 @@ async function processMessage(
       if (contactOutcome.wasCreated) lifecycleTriggers.push('new_contact_created')
       if (isFirstInboundMessage) lifecycleTriggers.push('first_inbound_message')
       
-      for (const triggerType of lifecycleTriggers) {
+      // Awaited: work still running when this function returns is cut off.
+      await Promise.all(lifecycleTriggers.map((triggerType) =>
         runAutomationsForTrigger({
           accountId,
           triggerType,
           contactId: contactRecord.id,
           context: { message_text: inboundText, conversation_id: conversation.id },
-        }).catch((err) => console.error('[automations] dispatch failed:', err))
-      }
+        }).catch((err) => console.error('[automations] dispatch failed:', err))))
       return // Halt further processing (Flows, Keywords)
     }
   }
@@ -825,7 +825,7 @@ async function processMessage(
   // listens to only one trigger runs only when that trigger matches.
   if (contactOutcome.wasCreated) automationTriggers.unshift('new_contact_created')
   if (isFirstInboundMessage) automationTriggers.unshift('first_inbound_message')
-  for (const triggerType of automationTriggers) {
+  await Promise.all(automationTriggers.map((triggerType) =>
     runAutomationsForTrigger({
       accountId,
       triggerType,
@@ -834,8 +834,7 @@ async function processMessage(
         message_text: inboundText,
         conversation_id: conversation.id,
       },
-    }).catch((err) => console.error('[automations] dispatch failed:', err))
-  }
+    }).catch((err) => console.error('[automations] dispatch failed:', err))))
 }
 
 async function parseMessageContent(

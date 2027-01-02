@@ -1,5 +1,6 @@
 "use client";
 
+import { isLockedOut } from "@/lib/billing/access";
 import { useEffect, useState } from "react";
 import { Link } from "@/components/ui/link";
 import { createClient } from "@/lib/supabase/client";
@@ -112,14 +113,20 @@ export default function BillingPage() {
   // Priced entirely by the shared catalog (CRM / WFA / CRM+WFA / SFA / CRM+SFA).
   // Any legacy value prices at 0 — the only one left is the super-admin's own
   // account, which is not a paying customer.
-  const mrrEstimate = liveAccounts.reduce(
+  // Only who is paying now: a trial, or an account past its date, earns nothing.
+  const now = new Date();
+  const payingAccounts = liveAccounts.filter(
+    (a) =>
+      a.subscription_status === "active" &&
+      !isLockedOut({ ...a, extended_until: null }, now) &&
+      PLANS.some((p) => p.id === a.subscription_plan),
+  );
+  const mrrEstimate = payingAccounts.reduce(
     (mrr, a) => mrr + monthlyRevenue(a.subscription_plan, a.seat_count),
     0,
   );
 
-  const payingTenants = liveAccounts.filter((a) =>
-    PLANS.some((p) => p.id === a.subscription_plan),
-  ).length;
+  const payingTenants = payingAccounts.length;
   const trialingTenants = liveAccounts.filter(
     (a) => a.subscription_status === "trialing",
   ).length;

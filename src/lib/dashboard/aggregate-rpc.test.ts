@@ -46,6 +46,7 @@ function truncatingDb(options: {
         not: () => builder,
         in: () => builder,
         lt: () => builder,
+        lte: () => builder,
         order: () => builder,
         gte(_col: string, value: string) {
           captured.gte.push(value);
@@ -249,7 +250,7 @@ describe('day boundaries come from the account, not the browser', () => {
 
     await fetchTodaysCollection(db, 'account-1', 'Asia/Kolkata');
 
-    expect(captured.gte).toEqual(['2026-10-30T18:30:00.000Z']);
+    expect(captured.gte).toEqual(['2026-10-31']);
   });
 
   it("the fallback's month window is the account's month", async () => {
@@ -258,7 +259,7 @@ describe('day boundaries come from the account, not the browser', () => {
     await fetchMonthlyCollection(db, 'account-1', 'Asia/Kolkata');
 
     // Current month, then previous month.
-    expect(captured.gte).toEqual(['2026-09-30T18:30:00.000Z', '2026-08-31T18:30:00.000Z']);
+    expect(captured.gte).toEqual(['2026-10-01', '2026-09-01']);
   });
 
   it('an account that has never set a timezone is treated as Asia/Kolkata', async () => {
@@ -266,6 +267,6 @@ describe('day boundaries come from the account, not the browser', () => {
 
     await fetchTodaysCollection(db, 'account-1');
 
-    expect(captured.gte).toEqual(['2026-10-30T18:30:00.000Z']);
+    expect(captured.gte).toEqual(['2026-10-31']);
   });
 });

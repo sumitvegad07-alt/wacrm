@@ -21,6 +21,8 @@ import { DataTableHeader } from "./data-table-header";
 import { DataTableFilterRow } from "./data-table-filter-row";
 import { ManageColumnsDialog } from "./manage-columns-dialog";
 import { TableViewsBar } from "./table-views-bar";
+import { useAuth } from "@/hooks/use-auth";
+import { exportRightFor } from "@/lib/table/export-right";
 import { useDataExport } from "@/hooks/use-data-export";
 import { useUnseenRecords, type RecordModule } from "@/hooks/use-record-views";
 import { useRememberRecordOrder } from "@/hooks/use-record-nav";
@@ -190,6 +192,7 @@ export function DataTable<T>({
   const safeData = data || [];
   const safeColumns = columns || [];
   const storageKey = tableView.storageKey;
+  const { hasPermission } = useAuth();
   const filterState = tableView.filterState;
 
   useEffect(() => {
@@ -250,12 +253,14 @@ export function DataTable<T>({
    * screen that supplies no `exportAll` gets no button, because exporting the
    * twenty rows on screen is never what the user means.
    */
-  const canExport = !serverPagination || Boolean(serverPagination.exportAll);
+  const hasAllRows = !serverPagination || Boolean(serverPagination.exportAll);
+  const exportRight = exportRightFor(storageKey);
+  const canExport = hasAllRows && (!exportRight || hasPermission(exportRight));
 
   // Same rule as Export: without `exportAll` a server-paged screen could only
   // print the page on screen, which is never what "print the list" means, so
   // the entry is not offered rather than offered and misleading.
-  const canPrintList = canExport;
+  const canPrintList = hasAllRows;
 
   const handleExport = async () => {
     const filename = `${storageKey.replace("wacrm_", "").replace("_table_columns", "")}_export_${new Date().toISOString().split("T")[0]}.csv`;

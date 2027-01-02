@@ -202,7 +202,13 @@ export function validateBillingChange(
     } else if (typeof change.expiresAt !== "string") {
       throw new BillingValidationError("Expiry must be a date string or null");
     } else {
-      const t = Date.parse(change.expiresAt);
+      // A bare date means through the END of that day in India, not its first
+      // moment in London, which locked customers out on their last paid day.
+      const t = Date.parse(
+        /^\d{4}-\d{2}-\d{2}$/.test(change.expiresAt)
+          ? `${change.expiresAt}T23:59:59+05:30`
+          : change.expiresAt,
+      );
       if (Number.isNaN(t)) {
         throw new BillingValidationError("Expiry is not a valid date");
       }

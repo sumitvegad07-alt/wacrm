@@ -1,5 +1,6 @@
 "use client";
 
+import { updateEmployee } from "@/lib/team/update-employee";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "@/components/shared";
 import { toast } from "sonner";
@@ -308,12 +309,9 @@ export function HolidayListsManager() {
   };
 
   const assignEmployee = async (employeeId: string, listId: string | null) => {
-    const { error } = await supabase
-      .from("profiles")
-      .update({ holiday_list_id: listId })
-      .eq("id", employeeId);
-    if (error) {
-      toast.error("Could not change the assignment");
+    const res = await updateEmployee(employeeId, { holiday_list_id: listId });
+    if (!res.ok) {
+      toast.error(res.message);
       return;
     }
     setEmployees((prev) =>

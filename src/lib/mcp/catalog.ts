@@ -38,7 +38,7 @@ const REPORT_SETS: Array<{
     reportModule: "order",
     line: "crm",
     notes:
-      "Sales orders with their line items. Amounts are in INR. An order's value is its net amount after scheme discounts, not the sum of list prices. Cancelled orders are included unless you filter them out by status.",
+      "Sales orders with their line items. Amounts are in INR. An order's value is its net amount after scheme discounts, not the sum of list prices. Cancelled and rejected orders are left out unless you filter or group by status.",
     examples: [
       'fetch_data({ dataset: "orders", period: "today", group_by: ["user","customer"], measures: ["order_count","net_amount"] })',
       'fetch_data({ dataset: "orders", period: "this_month", fields: ["customer","user","net_amount"] })',

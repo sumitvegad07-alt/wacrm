@@ -202,8 +202,10 @@ export function usePlannerSet(accountId: string | null | undefined) {
 export function usePlannerClear(accountId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { assigneeId: string; dayOfWeek: IsoDayOfWeek }) =>
-      getRouteSdk().plannerClear(vars.assigneeId, vars.dayOfWeek),
+    mutationFn: (vars: { assigneeId: string; dayOfWeek: IsoDayOfWeek; datedId?: string }) =>
+      vars.datedId
+        ? getRouteSdk().plannerRemove(vars.datedId)
+        : getRouteSdk().plannerClear(vars.assigneeId, vars.dayOfWeek),
     onSuccess: () => {
       if (accountId) qc.invalidateQueries({ queryKey: routeKeys.plannerAll() });
     },

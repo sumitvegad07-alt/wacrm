@@ -95,9 +95,11 @@ export default function AnnouncementDetailsPage() {
             <NavButton variant="outline" href="/announcements">
               <ArrowLeft className="mr-2 h-4 w-4" /> Back
             </NavButton>
-            <NavButton href={`/announcements/${id}/edit`}>
-              <Pencil className="mr-2 h-4 w-4" /> Edit
-            </NavButton>
+            {data.account_id && (
+              <NavButton href={`/announcements/${id}/edit`}>
+                <Pencil className="mr-2 h-4 w-4" /> Edit
+              </NavButton>
+            )}
           </div>
         }
       >

@@ -23,6 +23,9 @@ export interface SfaAnalytics {
     newCustomers: number;
     salesOrders: number;
     orderValue: number;
+    /** orderValue split: to distributors, and from distributors to shops. */
+    primaryValue: number;
+    secondaryValue: number;
     salesValue: number;
     uniqueCustomersOrdered: number;
     paymentCollection: number;

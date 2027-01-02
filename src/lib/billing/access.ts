@@ -131,7 +131,12 @@ export function hasLiveExtension(account: AccountAccessState, now: Date): boolea
  * account keeps its old extension date forever.
  */
 export function lockoutAt(account: AccountAccessState): Date | null {
-  const expires = parseDate(account.subscription_expires_at);
+  let expires = parseDate(account.subscription_expires_at);
+  // Dates saved before 2027-01-02 sit at exactly midnight UTC and mean "through
+  // that day": let them run to the end of it in India (18:29:59 UTC).
+  if (expires && expires.getTime() % DAY_MS === 0) {
+    expires = new Date(expires.getTime() + 18.5 * 3_600_000 - 1000);
+  }
   const until = parseDate(account.extended_until);
 
   if (!expires) return null;

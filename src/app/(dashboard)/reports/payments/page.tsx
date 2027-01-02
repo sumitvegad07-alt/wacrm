@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { useState, useEffect, useMemo } from "react";
 import { matchesColumnFilters } from "@/lib/table/match-filters";
 import { createClient } from "@/lib/supabase/client";
@@ -43,14 +44,14 @@ export default function PaymentReportPage() {
     const config = readOutstandingConfig(account?.settings);
 
     const [contactsRes, ordersRes, paymentsRes] = await Promise.all([
-      supabase.from("contacts").select("id, company, name, credit_limit, credit_days, opening_balance").eq("account_id", accountId),
-      supabase.from("orders").select("contact_id, total_amount, created_at").eq("account_id", accountId).in("status", config.orderStatuses),
-      supabase.from("payments").select("contact_id, amount, verified_amount").eq("account_id", accountId).in("status", config.paymentStatuses)
+      fetchAllRows<any>((from, to) => supabase.from("contacts").select("id, company, name, credit_limit, credit_days, opening_balance, outstanding_balance").eq("account_id", accountId).order("id").range(from, to)),
+      fetchAllRows<any>((from, to) => supabase.from("orders").select("contact_id, total_amount, created_at").eq("account_id", accountId).in("status", config.orderStatuses).order("id").range(from, to)),
+      fetchAllRows<any>((from, to) => supabase.from("payments").select("contact_id, amount, verified_amount").eq("account_id", accountId).in("status", config.paymentStatuses).order("id").range(from, to)),
     ]);
 
-    if (!contactsRes.error && contactsRes.data) {
-      const orders = ordersRes.data || [];
-      const payments = paymentsRes.data || [];
+    if (!contactsRes.error) {
+      const orders = ordersRes.rows;
+      const payments = paymentsRes.rows;
 
       // Group by contact
       const ordersByContact = orders.reduce((acc: any, o: any) => {
@@ -65,7 +66,7 @@ export default function PaymentReportPage() {
         return acc;
       }, {});
 
-      const computed = contactsRes.data.map(contact => {
+      const computed = contactsRes.rows.map(contact => {
         const contactOrders = ordersByContact[contact.id] || [];
         const contactPayments = paymentsByContact[contact.id] || [];
 
@@ -73,7 +74,8 @@ export default function PaymentReportPage() {
         const totalPaid = contactPayments.reduce((sum: number, p: any) => sum + (p.verified_amount ?? p.amount), 0);
         const opening = contact.opening_balance || 0;
         
-        const outstanding = totalOrders - totalPaid + opening;
+        // The balance the database keeps, the same one every other screen shows.
+        const outstanding = contact.outstanding_balance ?? totalOrders - totalPaid + opening;
         const available = contact.credit_limit ? contact.credit_limit - outstanding : null;
 
         let isOverdue = false;

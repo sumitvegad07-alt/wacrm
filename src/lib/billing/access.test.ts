@@ -129,8 +129,8 @@ describe("isLockedOut — with an extension", () => {
 });
 
 describe("lockoutAt", () => {
-  it("is the expiry when there is no extension", () => {
-    expect(lockoutAt(account())?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
+  it("is the end of the expiry day in India when there is no extension", () => {
+    expect(lockoutAt(account())?.toISOString()).toBe("2026-12-20T18:29:59.000Z");
   });
 
   it("is the extension when that is later", () => {
@@ -148,7 +148,7 @@ describe("lockoutAt", () => {
       subscription_expires_at: "2027-06-01T00:00:00Z",
       extended_until: "2026-12-30T00:00:00Z",
     });
-    expect(lockoutAt(renewed)?.toISOString()).toBe("2027-06-01T00:00:00.000Z");
+    expect(lockoutAt(renewed)?.toISOString()).toBe("2027-06-01T18:29:59.000Z");
   });
 
   it("is nothing at all when no expiry was ever set", () => {

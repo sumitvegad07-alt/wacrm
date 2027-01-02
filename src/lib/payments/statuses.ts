@@ -67,3 +67,9 @@ export function getStatusColor(status: string): string {
 export function getSourceLabel(source: string): string {
   return PAYMENT_SOURCE_LABELS[source] || source;
 }
+
+/**
+ * What "Collected" counts on every dashboard and in the DSR: approved money plus
+ * money still waiting for approval. A rejected or cancelled payment never came in.
+ */
+export const RECORDED_STATUSES: string[] = ['Approved', 'Pending'];

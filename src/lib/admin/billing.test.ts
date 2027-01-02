@@ -58,7 +58,8 @@ describe("validateBillingChange", () => {
   it("normalises a trial extension to an ISO timestamp", () => {
     const out = validateBillingChange(account(), { expiresAt: "2026-12-31" }, 3);
     expect(out.subscription_expires_at).toBe(
-      new Date(Date.parse("2026-12-31")).toISOString(),
+      // To the end of that day in India, not half past five in the morning.
+      "2026-12-31T18:29:59.000Z",
     );
   });
 

@@ -201,14 +201,14 @@ export function PipelineSettings({
 
   async function handleDeletePipeline() {
     setDeleting(true);
-    // ON DELETE CASCADE handles deals + stages.
+    // The database refuses while the pipeline still has deals, and says how many.
     const { error } = await supabase
       .from("pipelines")
       .delete()
       .eq("id", pipeline.id);
     setDeleting(false);
     if (error) {
-      toast.error("Failed to delete pipeline");
+      toast.error(error.code === "23001" ? error.message : "Failed to delete pipeline");
       return;
     }
     onOpenChange(false);
@@ -232,8 +232,8 @@ export function PipelineSettings({
                   Delete Pipeline
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  This will archive all deals in this pipeline. This cannot be
-                  undone.
+                  Only an empty pipeline can be deleted. Move its deals to
+                  another pipeline first.
                 </p>
               </div>
             </div>

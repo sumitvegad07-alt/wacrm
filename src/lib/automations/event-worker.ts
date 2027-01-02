@@ -365,8 +365,11 @@ async function deliver(args: DeliverArgs): Promise<'sent' | 'skipped' | 'failed'
     return 'sent'
   } catch (err) {
     const message = errorMessage(err, String(err))
+    // After a timeout nobody knows whether WhatsApp sent it. Leaving the claim
+    // `pending` keeps a retry from sending the same message twice.
+    const unknown = /time(d )?[- ]?out|abort/i.test(message)
     await updateDelivery(db, event.id, automationId, recipient.key, {
-      status: 'failed',
+      status: unknown ? 'pending' : 'failed',
       detail: message,
     })
     // A permanent rejection (bad template, invalid number) is this recipient's
@@ -397,8 +400,18 @@ async function recordDelivery(
     status: args.status,
     detail: args.detail,
   })
-  // A unique violation means someone already claimed this recipient.
-  return !error
+  if (!error) return true
+  // Already claimed. `failed` is the one state where nothing was delivered, so
+  // a retried event may take it over; `pending` and `sent` never are.
+  const { data: reclaimed } = await db
+    .from('automation_event_deliveries')
+    .update({ status: args.status, detail: args.detail })
+    .eq('event_id', args.event.id)
+    .eq('automation_id', args.automationId)
+    .eq('recipient_key', args.recipient.key)
+    .eq('status', 'failed')
+    .select('id')
+  return (reclaimed ?? []).length > 0
 }
 
 async function updateDelivery(

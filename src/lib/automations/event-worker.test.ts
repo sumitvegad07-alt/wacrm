@@ -468,6 +468,22 @@ describe("drainEvents — failures", () => {
     expect(tables.automation_events[0].attempts).toBe(1);
   });
 
+  it("sends on the second try what failed on the first", async () => {
+    const seed = baseSeed();
+    const { db, tables } = makeDb(seed);
+    await run(db, new SimulatorProvider(() => new TransientSendError("rate limit")));
+    await run(db);
+    expect(provider.count).toBe(1);
+    expect(tables.automation_event_deliveries[0].status).toBe("sent");
+  });
+
+  it("does not send again after a timeout, when nobody knows whether it went out", async () => {
+    const { db } = makeDb(baseSeed());
+    await run(db, new SimulatorProvider(() => new TransientSendError("request timed out")));
+    await run(db);
+    expect(provider.count).toBe(0);
+  });
+
   it("gives up visibly after the attempt limit instead of becoming a zombie", async () => {
     // A row silently skipped forever is the defect pattern this codebase
     // already suffered from once. Failure must be terminal and visible.

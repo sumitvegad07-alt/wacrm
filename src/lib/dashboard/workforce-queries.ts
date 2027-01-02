@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { startOfLocalDay } from "./date-utils";
 import { computeFilteredDistanceKm } from "@/lib/location/distance";
+import { fetchAllRows, TEAM_POINTS } from "@/lib/supabase/fetch-all-rows";
 import type { DataScope } from "@/hooks/use-data-scope";
 
 // ------------------------------------------------------------
@@ -71,12 +72,16 @@ export async function loadWorkforceMetrics(
   // Today's pings, scoped to the visible team. One fetch powers active-agent
   // count, live count, distance, and battery — the same pattern the Location
   // Tracking overview uses, kept in sync so the numbers agree between screens.
-  let pingsQuery = db
-    .from("location_pings")
-    .select("user_id, battery_pct, lat, lng, accuracy_m, is_mocked, recorded_at")
-    .eq("account_id", accountId)
-    .gte("recorded_at", todayStart);
-  pingsQuery = scope ? scope.apply(pingsQuery, "user_id") : pingsQuery;
+  // Read in pages: 15-second points pass the 1,000-row cap within minutes.
+  const pingsQuery = fetchAllRows<PingRow>((from, to) => {
+    const q = db
+      .from("location_pings")
+      .select("user_id, battery_pct, lat, lng, accuracy_m, is_mocked, recorded_at")
+      .eq("account_id", accountId)
+      .gte("recorded_at", todayStart);
+    return (scope ? scope.apply(q, "user_id") : q)
+      .order("recorded_at").order("id").range(from, to);
+  }, TEAM_POINTS);
 
   // site_visits is the real table (customer_visits does not exist); it's dated by
   // check_in_at and RLS-scoped via data_scope_allows, so this "today" count is
@@ -108,7 +113,7 @@ export async function loadWorkforceMetrics(
     leavesQuery,
   ]);
 
-  const pings = (pingsRes.data ?? []) as PingRow[];
+  const pings = pingsRes.rows;
 
   // Group by agent so distance sums per person (a single Haversine run across
   // everyone mixed together would draw impossible lines between two people).
@@ -132,7 +137,9 @@ export async function loadWorkforceMetrics(
     distanceKm += computeFilteredDistanceKm(userPings);
 
     const latest = userPings[userPings.length - 1];
-    if (latest.battery_pct !== null) batteries.push(latest.battery_pct);
+    // Only some points carry a battery figure, so take the last one that does.
+    const battery = userPings.findLast((p) => p.battery_pct !== null)?.battery_pct;
+    if (battery != null) batteries.push(battery);
     const minutesAgo = (now - new Date(latest.recorded_at).getTime()) / 60000;
     if (minutesAgo <= STALE_AFTER_MIN) liveAgents += 1;
   }

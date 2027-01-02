@@ -2,6 +2,7 @@
 // pattern; recursive traversal + cycle prevention live in the DB (migration 106).
 
 import { createClient } from '@/lib/supabase/client';
+import { updateEmployee } from '@/lib/team/update-employee';
 
 export interface EmployeeOption {
   id: string;
@@ -22,16 +23,14 @@ export async function updateEmployeeReporting(
   employeeId: string,
   fields: { managerId: string | null; defaultApproverId: string | null }
 ): Promise<ReportingWriteResult> {
-  const supabase = createClient();
-  const { error } = await supabase
-    .from('profiles')
-    .update({ manager_id: fields.managerId, default_approver_id: fields.defaultApproverId })
-    .eq('id', employeeId);
-  if (error) {
-    if (error.code === CHECK_VIOLATION) return { ok: false, reason: 'cycle', message: error.message };
-    return { ok: false, reason: 'error', message: error.message };
-  }
-  return { ok: true };
+  // Through the server route: RLS lets a browser write only its own profile, so
+  // the direct update used here before changed nothing and reported success.
+  const res = await updateEmployee(employeeId, {
+    manager_id: fields.managerId,
+    default_approver_id: fields.defaultApproverId,
+  });
+  if (res.ok) return { ok: true };
+  return { ok: false, reason: res.code === CHECK_VIOLATION ? 'cycle' : 'error', message: res.message };
 }
 
 async function rpcUuidArray(fn: string, employeeId: string): Promise<string[]> {

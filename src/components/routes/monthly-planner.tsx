@@ -46,6 +46,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSub,
   DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { assignmentsOnDate } from "@/lib/route/planner-dates";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -180,7 +181,8 @@ function RouteCardChip({
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `chip:${a.id}`,
     data: { assigneeId: a.assignee_id, dow: a.day_of_week, routeId: a.route_id },
-    disabled: !canEdit,
+    // Dragging moves a WEEKLY slot, so a one-day route stays where it is.
+    disabled: !canEdit || Boolean(a.end_date),
   });
 
   return (
@@ -282,7 +284,7 @@ function CalendarDayCell({
   assigneeMap: Map<string, string>;
   canEdit: boolean;
   onOpenRoute: (routeId: string) => void;
-  onClear: (assigneeId: string, dow: IsoDayOfWeek) => void;
+  onClear: (assignment: Assignment) => void;
   onCopyToDay: (routeId: string, assigneeId: string, dow: IsoDayOfWeek) => void;
   onRepeat: (assignment: Assignment) => void;
   onAddAssignment: (dow: IsoDayOfWeek) => void;
@@ -361,7 +363,7 @@ function CalendarDayCell({
             canEdit={canEdit}
             assigneeName={assigneeMap.get(a.assignee_id) ?? "Salesman"}
             onOpenRoute={() => onOpenRoute(a.route_id)}
-            onClear={() => onClear(a.assignee_id, a.day_of_week as IsoDayOfWeek)}
+            onClear={() => onClear(a)}
             onCopyToDay={(targetDow) => onCopyToDay(a.route_id, a.assignee_id, targetDow)}
             onRepeat={() => onRepeat(a)}
           />
@@ -475,18 +477,12 @@ export function MonthlyPlannerBoard() {
     });
   }, [allAssignments, selectedSalesmanId, selectedStatus, search, assigneeMap]);
 
-  // Map assignments by Day of Week (dow 1..7)
-  const assignmentsByDow = useMemo(() => {
-    const m = new Map<IsoDayOfWeek, Assignment[]>();
-    for (let i = 1; i <= 7; i++) m.set(i as IsoDayOfWeek, []);
-    filteredAssignments.forEach((a) => {
-      const dow = (a.day_of_week || 1) as IsoDayOfWeek;
-      const list = m.get(dow) ?? [];
-      list.push(a);
-      m.set(dow, list);
-    });
-    return m;
-  }, [filteredAssignments]);
+  // What is in force on each date shown. A one-day route belongs to its own
+  // date; sorting by weekday alone repeated it every week.
+  const assignmentsByDate = useMemo(
+    () => new Map(calendarDays.map((d) => [d.dateStr, assignmentsOnDate(filteredAssignments, d.dateStr)])),
+    [calendarDays, filteredAssignments],
+  );
 
   // Navigation callbacks
   const handlePrevMonth = () => {
@@ -518,9 +514,10 @@ export function MonthlyPlannerBoard() {
     router.push(`/routes/${routeId}`);
   };
 
-  const handleClearAssignment = (assigneeId: string, dow: IsoDayOfWeek) => {
+  const handleClearAssignment = (a: Assignment) => {
     plannerClear.mutate(
-      { assigneeId, dayOfWeek: dow },
+      // A dated row is removed by itself; the weekly one under it stays.
+      { assigneeId: a.assignee_id, dayOfWeek: a.day_of_week as IsoDayOfWeek, datedId: a.end_date ? a.id : undefined },
       {
         onSuccess: () => toast.success("Assignment removed"),
         onError: (e) => toast.error((e as RouteError).message ?? "Failed to remove assignment"),
@@ -748,7 +745,7 @@ export function MonthlyPlannerBoard() {
           {/* Calendar Grid Cells */}
           <div className="grid grid-cols-7">
             {calendarDays.map((day) => {
-              const dayAssignments = assignmentsByDow.get(day.dow) ?? [];
+              const dayAssignments = assignmentsByDate.get(day.dateStr) ?? [];
               return (
                 <CalendarDayCell
                   key={day.dateStr}
@@ -926,7 +923,7 @@ export function MonthlyPlannerBoard() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => handleClearAssignment(a.assignee_id, a.day_of_week as IsoDayOfWeek)}
+                        onClick={() => handleClearAssignment(a)}
                         className="h-8 w-8 text-red-600 hover:bg-red-500/10"
                         title="Remove assignment"
                       >

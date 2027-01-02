@@ -8,6 +8,7 @@ import { MapPin, Users, Battery, Activity } from "lucide-react";
 import dynamic from "next/dynamic";
 import type { Point } from "@/components/location-tracking/map-view";
 import { computeFilteredDistanceKm } from "@/lib/location/distance";
+import { fetchAllRows, TEAM_POINTS } from "@/lib/supabase/fetch-all-rows";
 import { deactivatedUserIds } from "@/lib/team/live-staff";
 
 /** Minutes without a ping (during an otherwise active day) before an agent is "gone dark". */
@@ -44,12 +45,14 @@ export default function LocationTrackingOverviewPage() {
       // Three independent reads, so one wait instead of three. None of them
       // feeds the next — they were simply written in a row, which on Mumbai
       // meant the tiles stayed blank for three full round trips.
-      const [{ data: allPings }, { count: visitsCount }, { data: profiles }] = await Promise.all([
+      const [{ rows: allPings }, { count: visitsCount }, { data: profiles }] = await Promise.all([
         // Today's pings, for battery and active agents.
-        supabase
-          .from("location_pings")
-          .select("user_id, battery_pct, lat, lng, accuracy_m, is_mocked, recorded_at")
-          .gte("recorded_at", startOfDay.toISOString()),
+        fetchAllRows<any>((from, to) =>
+          supabase
+            .from("location_pings")
+            .select("user_id, battery_pct, lat, lng, accuracy_m, is_mocked, recorded_at")
+            .gte("recorded_at", startOfDay.toISOString())
+            .order("recorded_at").order("id").range(from, to), TEAM_POINTS),
 
         // Today's visits (site_visits is the real table; customer_visits does
         // not exist. Dated by check_in_at; RLS scopes it per hierarchy).
@@ -74,7 +77,7 @@ export default function LocationTrackingOverviewPage() {
       // Records (orders, payments, expenses, reports) still show them — only this
       // live picture drops them. See lib/team/live-staff.ts.
       const dropped = deactivatedUserIds(profiles);
-      const pings = allPings?.filter((p) => !dropped.has(p.user_id)) ?? allPings;
+      const pings = allPings.filter((p) => !dropped.has(p.user_id));
 
       let activeAgentsCount = 0;
       let avgBatteryValue = 0;

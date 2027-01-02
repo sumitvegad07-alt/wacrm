@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fetchAllRows, PAGE } from "./fetch-all-rows";
+import { fetchAllRows, PAGE, TEAM_POINTS } from "./fetch-all-rows";
 
 /** A fake table of `n` rows that honours the requested range, like PostgREST. */
 const table = (n: number) =>
@@ -9,6 +9,11 @@ const table = (n: number) =>
   }));
 
 describe("fetchAllRows", () => {
+  it("keeps every row in order when it asks for several pages at once", async () => {
+    const { rows } = await fetchAllRows(table(7300), TEAM_POINTS);
+    expect(rows.map((r) => r.i)).toEqual(Array.from({ length: 7300 }, (_, i) => i));
+  });
+
   it("returns a short result in one request", async () => {
     const page = table(12);
     const { rows, truncated } = await fetchAllRows(page);

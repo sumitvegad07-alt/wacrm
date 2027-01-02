@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mayResetPassword, takesOverOwner } from "./login-protection";
+import { mayResetPassword, staffEditRefusal, takesOverOwner } from "./login-protection";
 
 const owner = { user_id: "owner", account_role: "owner", status: "active", employee_role_id: "r1" };
 
@@ -28,6 +28,25 @@ describe("the owner's login", () => {
   it("is the owner's own to change, and other people are not affected", () => {
     expect(takesOverOwner(owner, { password: "secret1" }, "owner")).toBe(false);
     expect(takesOverOwner({ ...owner, account_role: "agent" }, { password: "secret1" }, "admin")).toBe(false);
+  });
+});
+
+describe("a person with Manage Employees who is not an admin", () => {
+  const rep = { user_id: "rep", account_role: "agent", status: "active", employee_role_id: "r2", email: "rep@x.in" };
+  const refuse = (u: Record<string, unknown>, target = rep, caller = "hr", full = false) => staffEditRefusal(target, u, caller, full);
+
+  it("edits ordinary staff", () => {
+    expect(refuse({ full_name: "New", email: "REP@x.in", employee_role_id: "r3" })).toBeNull();
+  });
+  it("cannot make or change an admin, or take over a login", () => {
+    expect(refuse({ full_name: "x" }, { ...rep, account_role: "admin" })).toBeTruthy();
+    expect(refuse({ account_role: "admin" })).toBeTruthy();
+    expect(refuse({ employee_role_id: "r9" }, rep, "hr", true)).toBeTruthy();
+    expect(refuse({ password: "secret1" })).toBeTruthy();
+    expect(refuse({ email: "mine@x.in" })).toBeTruthy();
+  });
+  it("cannot raise their own role", () => {
+    expect(refuse({ employee_role_id: "r3" }, rep, "rep")).toBeTruthy();
   });
 });
 
